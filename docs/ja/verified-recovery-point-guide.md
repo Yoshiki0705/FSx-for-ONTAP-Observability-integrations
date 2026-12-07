@@ -226,6 +226,8 @@ Cleanup Lambda は設計上べき等的に振る舞います。`access_point_nam
 > **セキュリティに関する補足**
 >
 > recovery-queue エントリを purge するために必要な認証情報は、`VerificationLambdaRole`（本ワークフローの Lambda が日常的な `fsx:*` 呼び出しに使う共有ロール）よりも高い権限層にあります — この分離は意図的なものです。本番運用でこの purge を実行する必要がある場合は、ONTAP 管理者への直接操作に対して自社が既に要求している特権アクセス承認・監査プロセスを経由させてください。将来の親ボリュームのクリーンアップに備えて「念のため」recovery-queue purge 権限を本スタックのいずれかの Lambda ロールに事前にプロビジョニングすることはしないでください。
+>
+> ここでいう高い権限層は、FSx の IAM ではなく ONTAP の管理者（`fsxadmin`）の操作を指します。Amazon FSx for NetApp ONTAP の検証用ファイルシステム 1 台（第 1 世代 SINGLE_AZ_1、128 MBps、ap-northeast-1、ONTAP 9.19.1P4）では、`fsxadmin` が ONTAP REST の `POST /api/private/cli/volume/recovery-queue/purge` で復旧キューの項目を消せました（2026-11-18 から 2026-12-06、数十回）。返る非同期ジョブがポーリングの前に 404 で消えることがあり、そのときはキューを読み直して消えたことを確かめました。本番の見積りではありません。測定の記録は、サイバーレジリエンスのリポジトリの[復旧の測定結果](https://github.com/Yoshiki0705/FSx-for-ONTAP-Cyber-Resilience-Patterns/blob/main/docs/ja/recovery-measurement-results.md)にあります。
 
 > **API契約に関する補足**
 >
