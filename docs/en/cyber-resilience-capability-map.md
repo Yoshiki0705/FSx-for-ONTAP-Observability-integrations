@@ -106,6 +106,8 @@ Per-user *behavioral* anomaly detection (distinguishing this user's current acce
 
 > **Backup / LAG-vault event-feed note**: This repository also surfaces an AWS Backup / logically-air-gapped-vault (LAG-vault) and AWS Resource Access Manager (RAM) event feed (`shared/templates/aws-backup-events.yaml`). Three EventBridge rules route backup/copy/restore job state changes, RAM resource-sharing state changes, and RAM share revocation (via CloudTrail) to a CloudWatch Logs group, where metric filters turn them into `FsxOntap/Backup` metrics (`BackupJobFailed`, `CopyJobFailed`, `BackupCompletedWithIssues`, `RestoreJobFailed`, `RamShareRevoked`) with CloudWatch alarms on an existing SNS topic. "Completed with issues" is detected as a backup job that reached `COMPLETED` carrying a status message — it is not a distinct EventBridge state and does not apply to copy jobs. The same records ship to Datadog and Elastic through the shared `aws_backup_event` normaliser. RAM-revocation detection requires an existing CloudTrail management-event trail.
 
+This template was deployed to a live environment and checked in the Cyber Resilience Patterns measurement (one run). The 179 events retained in CloudWatch Logs were exported, and the count of failure events matched both the metric-filter values and the `AWS/Backup` metric values (1 backup-job failure, 3 copy-job failures). No job failure was caused on purpose. The record is in the [recovery measurement results](https://github.com/Yoshiki0705/FSx-for-ONTAP-Cyber-Resilience-Patterns/blob/main/docs/en/recovery-measurement-results.md).
+
 ### Alternative implementation paths
 
 | Approach | How it works | Fit |
