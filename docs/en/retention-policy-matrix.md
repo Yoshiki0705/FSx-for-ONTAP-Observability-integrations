@@ -8,6 +8,8 @@ This matrix maps regulatory retention requirements to vendor-specific configurat
 
 > **Governance caveat**: This matrix provides technical awareness for pipeline configuration. It does not constitute legal or compliance advice. Consult your compliance team for binding regulatory interpretation and your organization's specific retention obligations.
 
+This page covers log retention. Moving files that sit on an FSx for ONTAP volume to an S3 Glacier storage class and removing them from the volume is out of scope. The implementation is [archive-verify-delete](https://github.com/Yoshiki0705/FSx-for-ONTAP-S3AccessPoints-Serverless-Patterns/blob/main/solutions/data-lifecycle/archive-verify-delete/README.en.md) in another repository, and the use-case assessment for infrequently accessed data is in an [Adoption Playbook note](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/archive-use-cases-and-integrations.md) (Japanese).
+
 ## Regulatory Retention Requirements
 
 | Regulation | Scope | Minimum Retention | Notes |
@@ -123,3 +125,5 @@ AuditArchiveBucket:
 - [Data Residency Matrix](data-residency.md)
 - [Governance & Compliance](governance-and-compliance.md)
 - [Pipeline SLO](pipeline-slo.md)
+- [archive-verify-delete (moving files on a volume to an S3 Glacier storage class)](https://github.com/Yoshiki0705/FSx-for-ONTAP-S3AccessPoints-Serverless-Patterns/blob/main/solutions/data-lifecycle/archive-verify-delete/README.en.md)
+- [Adoption Playbook note (use-case assessment for infrequently accessed data)](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/archive-use-cases-and-integrations.md) (Japanese)
