@@ -10,6 +10,8 @@
 >
 > 本マトリクスはパイプライン設定のための技術的な認識を提供するものです。法的またはコンプライアンス上のアドバイスを構成するものではありません。拘束力のある規制解釈および組織固有の保持義務については、コンプライアンスチームに相談してください。
 
+このページはログの保持を扱います。FSx for ONTAP のボリュームにあるファイルを S3 Glacier 系へ移してボリュームから取り除く運用は対象外です。その実装は別のリポジトリの [archive-verify-delete](https://github.com/Yoshiki0705/FSx-for-ONTAP-S3AccessPoints-Serverless-Patterns/tree/main/solutions/data-lifecycle/archive-verify-delete)、アクセス頻度の低いデータの用途の判定は Adoption Playbook の[ノート](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/archive-use-cases-and-integrations.md)にあります。
+
 ## 規制上の保持要件
 
 | 規制 | 適用範囲 | 最小保持期間 | 備考 |
@@ -125,3 +127,5 @@ AuditArchiveBucket:
 - [データレジデンシーマトリクス](data-residency.md)
 - [ガバナンス & コンプライアンス](governance-and-compliance.md)
 - [Pipeline SLO](pipeline-slo.md)
+- [archive-verify-delete（ボリュームのファイルを S3 Glacier 系へ移す実装）](https://github.com/Yoshiki0705/FSx-for-ONTAP-S3AccessPoints-Serverless-Patterns/tree/main/solutions/data-lifecycle/archive-verify-delete)
+- [Adoption Playbook のノート（アクセス頻度の低いデータの用途の判定）](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/archive-use-cases-and-integrations.md)
