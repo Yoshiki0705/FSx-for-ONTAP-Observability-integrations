@@ -27,12 +27,14 @@ ONTAP EMS event → HTTPS POST (即時)
 | 属性 | 値 |
 |------|---|
 | 配信モデル | Push（イベント駆動） |
-| レイテンシ | **~30 秒**（E2E 検証済み、東京リージョン） |
+| レイテンシ | **~30 秒**（E2E 検証済み、東京リージョン。受け口が ONTAP から到達できる場合の値） |
 | プロトコル | HTTPS POST (TLS 1.2+) |
-| フォーマット | JSON（フィールド設定可能） |
+| フォーマット | XML（Adoption Playbook の測定で観測。ONTAP 9.19.1P4D3） |
 | フィルタリング | ONTAP 側フィルター（イベント名、重大度） |
-| 信頼性 | At-least-once（ONTAP が失敗時にリトライ） |
+| 信頼性 | 再送を前提にしない。受け口が HTTP 500 を返したとき、10 分間の観測で再送はなかった（Adoption Playbook の測定、1 回） |
 | 設定 | `event notification destination create -rest-api-url <url>` |
+
+> **到達範囲**: EMS の通知は、ファイルシステムの優先サブネットにある受け口にだけ到達しました。インターネット上の受け口（API Gateway など）へは、同じサブネットに HTTP プロキシを置き、`event config modify -proxy-url` に指定します。測定の条件は [Adoption Playbook のノート（日本語）](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/observability/notes/ems-notifications-stay-in-the-preferred-subnet.md) にあります。
 
 **適用**: 即時対応が必要な重大アラート（ARP、HA フェイルオーバー、容量クリティカル）。
 
@@ -79,9 +81,13 @@ EventBridge Scheduler (5 分) → Lambda
 
 | EMS イベント | 重大度 | 説明 | 検知ユースケース |
 |-------------|--------|------|----------------|
-| `arw.volume.state` | alert | ARP がランサムウェア様の活動を検知 | 即時封じ込めトリガー |
-| `arw.volume.state` | warning | ARP が異常な行動を疑う | 調査トリガー |
+| `callhome.arw.activity.seen` | alert | ARP/AI が攻撃の可能性を検知 | 即時封じ込めトリガー |
+| `arw.volume.state` | notice | ボリュームの ARP の有効化・無効化 | 設定ドリフト検知 |
+| `arw.new.file.extn.seen` | notice | 新しい拡張子を観測（既定で無効。`event-log modify` で有効化） | 調査の補助 |
+| `arw.snapshot.created` | notice | ARP が Snapshot を作成（既定で無効。`event-log modify` で有効化） | 調査の補助 |
 | `arw.vserver.state` | notice | ARP モード変更（学習/アクティブ/無効） | 設定ドリフト検知 |
+
+検知のイベントの根拠は [Adoption Playbook のノート（日本語）](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-protection/notes/arp-detection-is-notified-by-callhome-arw-activity-seen.md) にあります。
 
 #### ARP 検知の詳細
 
@@ -90,7 +96,7 @@ EventBridge Scheduler (5 分) → Lambda
 - 暗号化データ特性を伴う異常な IOPS 急増
 - 学習期間: ARP の世代で異なります。旧世代 ARP の NAS FlexVol（9.10.1〜9.15.1）では 30 日間の学習モードでベースラインを構築します。ARP/AI（FlexVol は 9.16.1 以降、FlexGroup は 9.18.1 以降）には学習期間がありません。[Adoption Playbook の ARP の世代の表](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-protection/notes/snaplock-and-layered-ransomware-readiness.md)を参照
 
-#### `arw.volume.state` alert 時の自動アクション
+#### `callhome.arw.activity.seen` 発生時の自動アクション
 
 1. ONTAP が `Anti_ransomware_backup` スナップショットを自動作成
 2. EMS イベント発火 → Webhook が Observability プラットフォームに配信
@@ -172,7 +178,7 @@ event notification destination create \
 # Create filter for critical events
 event filter create -filter-name critical-events
 event filter rule add -filter-name critical-events \
-  -type include -message-name arw.volume.state
+  -type include -message-name callhome.arw.activity.seen
 event filter rule add -filter-name critical-events \
   -type include -message-name wafl.quota.hardlimit.exceeded
 event filter rule add -filter-name critical-events \
@@ -184,7 +190,7 @@ event notification create \
   -destinations datadog-webhook
 ```
 
-**レイテンシ**: ~30 秒（検証済み）
+**レイテンシ**: ~30 秒（検証済み。受け口が優先サブネットから到達できる場合）
 **用途**: 即時対応が必要な重大アラート
 
 ### パターン 2: Syslog VPCE → CloudWatch Logs → Log Alarm
@@ -246,7 +252,7 @@ event catalog show -message-name *quota*
 event catalog show -message-name *snapmirror*
 
 # View event details
-event catalog show -message-name arw.volume.state -instance
+event catalog show -message-name callhome.arw.activity.seen -instance
 ```
 
 ### カスタムフィルターの作成
@@ -292,7 +298,7 @@ event log show -time >1h
 A: リアルタイム（Push）です。ONTAP は EMS イベント発生時に即座に Webhook (HTTPS POST) または syslog ストリームで配信します。EMS イベントにバッチ処理やスケジュール配信はありません。
 
 **Q:** Webhook 宛先が利用不可の場合はどうなりますか？
-A: ONTAP がリトライします。正確なリトライ動作は ONTAP バージョンに依存しますが、イベントは一時的にバッファされます。確実な配信のためには、syslog パスで CloudWatch Logs（永続ストレージ）に保存しつつ、低レイテンシアラートには Webhook を併用することを推奨します。
+A: 再送を前提にしないでください。受け口が HTTP 500 を返したとき、10 分間の観測で再送はありませんでした（Adoption Playbook の測定、ONTAP 9.19.1P4D3、1 回）。イベントは EMS のログに残ります。確実な記録のためには、syslog パスで CloudWatch Logs（永続ストレージ）に保存しつつ、低レイテンシアラートには Webhook を併用することを推奨します。
 
 **Q:** ONTAP レベルでイベントをフィルタリングできますか？
 A: はい。ONTAP のイベントフィルターにより、イベント名パターンと重大度による include/exclude ルールを設定できます。これによりノイズと Lambda 呼び出しを削減します。フィルターに一致するイベントのみが宛先に送信されます。

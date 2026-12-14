@@ -59,11 +59,11 @@ Datadog（または他のベンダー）で以下を確認:
 
 ```
 # Datadog 検索クエリ
-source:fsxn-ems @attributes.event_name:arw.volume.state
+source:fsxn-ems @attributes.event_name:callhome.arw.activity.seen
 ```
 
 確認すべき情報:
-- **severity** — `alert`（高確率）or `warning`（中確率）
+- **severity** — `alert`（`callhome.arw.activity.seen` の severity）
 - **volume_name** — 影響を受けたボリューム名
 - **state** — `attack-detected` or `attack-suspected`
 - **timestamp** — 検知時刻
@@ -263,7 +263,7 @@ ssh admin@<management-ip> "volume mount -vserver <svm-name> -volume <clone-name>
 {
   "name": "FSx-ONTAP ARP Ransomware Detection Alert",
   "type": "log alert",
-  "query": "source:fsxn-ems @attributes.event_name:arw.volume.state @attributes.severity:alert",
+  "query": "source:fsxn-ems @attributes.event_name:callhome.arw.activity.seen @attributes.severity:alert",
   "message": "🚨 ONTAP ARP detected suspicious activity\n\nVolume: {{@attributes.parameters.volume_name}}\nState: {{@attributes.parameters.state}}\nSeverity: {{@attributes.severity}}\n\nVerify the alert and follow the incident response guide.\nResponse guide: docs/en/arp-incident-response-guide.md",
   "options": {
     "thresholds": {"critical": 0},
@@ -276,8 +276,8 @@ ssh admin@<management-ip> "volume mount -vserver <svm-name> -volume <clone-name>
 
 | アラート名 | クエリ | 重要度 | 通知先 |
 |-----------|--------|--------|--------|
-| ARP 攻撃検知 | `source:fsxn-ems arw.volume.state severity:alert` | Critical | セキュリティチーム + Slack |
-| ARP 疑い検知 | `source:fsxn-ems arw.volume.state severity:warning` | Warning | ストレージ管理者 |
+| ARP 攻撃検知 | `source:fsxn-ems callhome.arw.activity.seen` | Critical | セキュリティチーム + Slack |
+| ARP の状態変更 | `source:fsxn-ems arw.volume.state` | Info | ストレージ管理者 |
 | 大量ファイル削除 | `source:fsxn-fpolicy operation:delete` count > 100/5min | Warning | ストレージ管理者 |
 | 異常な拡張子変更 | `source:fsxn-fpolicy operation:rename` + 未知拡張子 | Warning | セキュリティチーム |
 
