@@ -1344,8 +1344,10 @@ ACCOUNT_PROFILE_MASKS: dict[str, tuple[tuple[int, int], list[_Box], _Box | None]
     "integrations/datadog/screenshots/datadog-soc-triage-runbook.png": (
         (1920, 1080), [(91, 975, 160, 1022), (462, 249, 588, 270)],
         _DATADOG_OVERLAY_1920),
+    # サイドバーのプロフィール欄に加え、Top 10 表の 1 行目の人名風メールアドレス
+    # (OCR がメールアドレスとして検出する) も塗る
     "integrations/datadog/screenshots/datadog-dashboard-enhanced.png": (
-        (1680, 1151), [(0, 636, 125, 666)], None),
+        (1680, 1151), [(0, 636, 125, 666), (1110, 444, 1296, 459)], None),
 }
 for _name in (
     "datadog-log-based-metrics.png",
