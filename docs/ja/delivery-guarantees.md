@@ -149,6 +149,42 @@ table.put_item(
 
 並行ワーカー、重複排除、リトライ追跡、poison-pill 検出をサポートします。
 
+### リースによる取得（設計案。未実装）
+
+このリポジトリのどの handler も共有モジュールも、この節を実装していません。Level 3 の構成が採用できる設計を記録したもので、オブジェクトを保持したまま止まったワーカーが、そのオブジェクトを無期限に塞がないようにするためのものです。
+
+`shared/python/object_ledger.py` は、条件付きの `PutItem` でオブジェクトを取得し、`status` を `processing` にします。この取得には期限がなく、同じ ETag の `processing` の項目を取り戻す分岐が条件にありません。ワーカーが取得のあと、`mark_success` または `mark_failure` の前に停止すると、項目は `processing` のまま残ります。期限切れで消えることに頼る前に、このモジュールの TTL の注記を読んでください。
+
+リース方式は、属性を 1 つと条件を 1 つ足します。
+
+| 属性 | 目的 |
+|---|---|
+| `lease_expiry`（エポック秒） | この時刻を過ぎたら、別のワーカーがオブジェクトを取れる |
+| `updated_at` | 未完了の取得のうち最も古いものの経過時間を、アラーム用に求められる |
+
+```python
+table.update_item(
+    Key={"object_key": key},
+    UpdateExpression="SET #s = :processing, lease_expiry = :expiry, updated_at = :now",
+    ConditionExpression="attribute_not_exists(object_key) OR #s = :failed OR lease_expiry < :now_epoch",
+    ExpressionAttributeNames={"#s": "status"},
+    ExpressionAttributeValues={
+        ":processing": "PROCESSING",
+        ":failed": "FAILED",
+        ":expiry": now_epoch + lease_seconds,
+        ":now": now_iso,
+        ":now_epoch": now_epoch,
+    },
+)
+```
+
+実装の前に決めることを挙げます。いずれも試していません。
+
+- `lease_seconds` は Lambda のタイムアウトより長くします。短いと、動作中のワーカーが取得を失います。値は構成ごとの判断で、この文書は数値を示しません。
+- 送信が遅れて取得を失ったワーカーも送信を終えられるため、取り戻されたオブジェクトは 2 回配信されることがあります。配信保証は at-least-once のままです。
+- 期限が過ぎても `PROCESSING` のままの項目のうち最も古いものにアラームを設定し、通常の再試行を経ない失敗を検知します。
+- 1 つのテーブルを複数のファイルシステムや SVM で共有する場合、キーにファイルシステム ID と SVM 名を含めます（例: `{file-system-id}#{svm}#{key}`）。別のファイルシステムのキーが衝突しないようにするためです。
+
 ## 一般的な障害シナリオ
 
 | シナリオ | Quickstart の動作 | 本番推奨 |
