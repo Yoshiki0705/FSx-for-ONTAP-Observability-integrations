@@ -20,6 +20,10 @@
 - E2E（検知 → ルーティング → 応答）: **2 分以内**（通常）、**3 分以内**（worst-case: Lambda コールドスタート + VPC ENI アタッチ込み）
 - SMB ブロック有効化: 次回認証試行時に即座に拒否（既存セッションはトークン期限切れまたはセッション切断まで継続）
 
+**この節の数値の記録**: 記録が残っているのは、応答 Lambda の 1.8 秒（[Group B 検証結果](../screenshots/group-b-verification-results.md)、2026-07-12、1 回）と、EMS Webhook の遅延 約 30 秒（[EMS 検知機能リファレンス](ems-detection-capabilities.md)）です。「2 分以内」と、検知から応答までの段階ごとの時間（EMS 以降の約 5 秒など）は、公開時の観察で、記録は残っていません。
+
+**3 分以内の上限の前提**: Lambda のコールドスタートと VPC 内の ENI のアタッチで、ウォーム時より 10〜15 秒長くなります。この 10〜15 秒も公開時の観察で、記録は残っていません。ガバナンス報告に書く上限値は、実測値ではなく保守的な見積もりの「3 分以内」を使い、そう明記してください。[デモ手順](demo-automated-response.md) の「10〜15 秒待つ」は、この遅延ではなく操作の待機時間です。
+
 ### 検知ソース（任意の組み合わせ）
 - CloudWatch Log Alarm（管理監査ログの異常検知）
 - EMS Webhook（ARP ランサムウェア検知、クォータイベント）
@@ -719,6 +723,17 @@ aws lambda delete-layer-version --layer-name fsxn-shared-python --version-number
 | Lambda ランタイム | Python 3.12 |
 | テスト済みアクション | health_check, create_snapshot, block_smb_user, block_nfs_ip, unblock, TTL cleanup, cooldown |
 | 全アクション | 1 秒未満（VPC Endpoints プロビジョニング後） |
+
+### ユニットテストの内訳
+
+`shared/python/tests/test_ontap_response.py` と `shared/python/tests/test_network_block.py` の 2 ファイルが、応答モジュールを対象にします。記事の公開時は 52 件（応答モジュール 36 件、ネットワーク層 16 件）でした。2026-12-23 に `origin/main` で数えた件数は 55 件（39 件と 16 件）です。内訳は `pytest --collect-only -q` で数えた値です。件数が変わったら、この表は数え直してください。
+
+| ファイル | テストクラス（件数） |
+|---|---|
+| `test_ontap_response.py`（39） | `TestBlockSmbUser`（5）、`TestUnblockSmbUser`（2）、`TestBlockNfsIp`（2）、`TestUnblockNfsIp`（2）、`TestCreateSnapshot`（5）、`TestDisconnectSmbSessions`（3）、`TestContainSmbThreat`（2）、`TestContainNfsThreat`（1）、`TestContainMultiprotocolThreat`（1）、`TestErrorHandling`（3）、`TestInputValidation`（7）、`TestListActiveBlocks`（2）、`TestConfigurableProtectedAccounts`（1）、`TestHealthCheck`（3） |
+| `test_network_block.py`（16） | `TestValidateIp`（5）、`TestFindNaclForSubnet`（2）、`TestBlockIp`（4）、`TestUnblockIp`（3）、`TestListActiveBlocks`（2） |
+
+これらはモックに対するテストで、実機の ONTAP で動くことの証拠ではありません。実機の記録は [Group B 検証結果](../screenshots/group-b-verification-results.md) にあります。
 
 ---
 

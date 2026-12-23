@@ -71,13 +71,16 @@ resources](https://kb.netapp.com/on-prem/ontap/da/NAS/NAS-KBs/How_does_name-mapp
 |------|------|
 | name-mapping API 呼び出しが成功し、エントリが作成される | **測定済み。** ONTAP 9.17.1P7D1、2026-07-08: `block_smb_user (direct API) — PASS — 201 Created — index:99, CORP\testuser99`。[E2E 検証結果](../screenshots/automated-response/e2e-verification-results.md) を参照 |
 | AD 参加 SVM で `replacement: "nobody"` の deny マッピングが残存する（`" "` は 30-60 秒で自動削除される） | **測定済み。** ONTAP 9.17.1P7D1、2026 年 7 月。[自動応答ガイド](automated-response-guide.md) を参照 |
+| `mixed` スタイルのボリューム（ワークグループ構成の SVM、AD なし）で、ブロック後の SMB マウントが拒否され、解除後に成功する | **測定済み（1 回）。** ONTAP 9.17.1P7D1、2026-07-12、ap-northeast-1。ブロック後は `mount error(13): Permission denied`、解除後は `MOUNT_EXIT=0`。[Group B 検証結果](../screenshots/group-b-verification-results.md) の項目 6 と 8 を参照。AD 参加 SVM では試していない |
 | `unix` スタイルのボリュームで SMB アクセスが実際に拒否される | **本リポジトリでは未測定。** 文書化された機構および外部の記録と整合する |
 | `ntfs` スタイルのボリュームで SMB アクセスが実際に拒否される | **他所で偽と測定済み。本リポジトリでは未測定。** 撤回した記述はこの逆を主張していた |
 
-**本リポジトリのテストは、ブロック後に SMB アクセスを試行したことが一度もありません。**
-E2E の記録は API 呼び出しを検証したもので、`201 Created` が封じ込めとして読まれていました。
-当時の環境のボリュームセキュリティスタイルは記録されていないため、`unix` の場合についても
-ローカルな証拠はありません。
+**2026-07-08 の E2E の記録は、ブロック後の SMB アクセスを試行していません。**
+この記録は API 呼び出しを検証したもので、`201 Created` が封じ込めとして読まれていました。
+当時の環境のボリュームセキュリティスタイルは記録されていません。
+
+ブロック後の SMB アクセスを試行した記録は、2026-07-12 の [Group B 検証結果](../screenshots/group-b-verification-results.md) に 1 件あります。
+対象は `mixed` スタイルのボリュームで、`unix` と `ntfs` の記録はありません。
 
 > **自分で測定するときの罠**: 非管理者アカウントで試験してください。administrators
 > グループのメンバーは許可判定を迂回するため、`unix` で「ブロックが効かない」という偽の結果が

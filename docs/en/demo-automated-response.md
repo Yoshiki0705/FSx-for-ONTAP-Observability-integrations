@@ -422,6 +422,8 @@ The following outputs were captured during live E2E verification. Use these as r
 
 ### NFS Block: Before/After
 
+> **Note on record linkage**: it is not established which run the output below came from. The [Group B verification results](../screenshots/group-b-verification-results.md) (2026-07-12) record `block_nfs_ip` as FAIL, with HTTP 400 on creating the export-policy rule. The file times in this output read `Jul 12 16:00`, and whether it belongs to that same run has not been confirmed. Do not cite this output as a record of a successful `block_nfs_ip`.
+
 **Before (access granted)**:
 ```
 $ ls -la /mnt/fsxn/

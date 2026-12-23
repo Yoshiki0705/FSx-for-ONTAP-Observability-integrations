@@ -20,6 +20,10 @@ This guide describes how to implement automated storage-layer access blocking fo
 - End-to-end (detection → routing → response): **under 2 minutes** (typical), **under 3 minutes** (worst-case with Lambda cold start + VPC ENI attach)
 - SMB block effective: immediately on next authentication attempt (existing sessions continue until token expiry or session disconnect)
 
+**Records behind these numbers**: two are recorded: the 1.8 s response Lambda ([Group B verification results](../screenshots/group-b-verification-results.md), 2026-07-12, one run) and the EMS webhook delay of about 30 s ([EMS detection capabilities](ems-detection-capabilities.md)). "Under 2 minutes" and the per-stage times from detection to response (such as about 5 s after the EMS event) are observations from the time of publication; no record was kept.
+
+**Assumption behind the 3-minute ceiling**: a Lambda cold start and the VPC ENI attach make a response 10-15 s longer than a warm one. That 10-15 s is also an observation from the time of publication with no record. For governance reports, quote "under 3 minutes" as a conservative estimate, not a measurement, and say so. The "wait 10-15 seconds" in the [demo walkthrough](demo-automated-response.md) is a wait for an operation, not this delay.
+
 ### Detection sources (any combination)
 - CloudWatch Log Alarm (admin audit log anomalies)
 - EMS Webhook (ARP ransomware detection, quota events)
@@ -730,6 +734,17 @@ This solution was E2E verified on:
 | Lambda Runtime | Python 3.12 |
 | Actions tested | health_check, create_snapshot, block_smb_user, block_nfs_ip, unblock, TTL cleanup, cooldown |
 | All actions | < 1 second (after VPC Endpoints provisioned) |
+
+### Unit test breakdown
+
+Two files cover the response module: `shared/python/tests/test_ontap_response.py` and `shared/python/tests/test_network_block.py`. The count at the time the article was published was 52 (36 for the response module, 16 for the network layer). Counted on `origin/main` on 2026-12-23 it is 55 (39 and 16), from `pytest --collect-only -q`. Recount this table when the number changes.
+
+| File | Test classes (count) |
+|---|---|
+| `test_ontap_response.py` (39) | `TestBlockSmbUser` (5), `TestUnblockSmbUser` (2), `TestBlockNfsIp` (2), `TestUnblockNfsIp` (2), `TestCreateSnapshot` (5), `TestDisconnectSmbSessions` (3), `TestContainSmbThreat` (2), `TestContainNfsThreat` (1), `TestContainMultiprotocolThreat` (1), `TestErrorHandling` (3), `TestInputValidation` (7), `TestListActiveBlocks` (2), `TestConfigurableProtectedAccounts` (1), `TestHealthCheck` (3) |
+| `test_network_block.py` (16) | `TestValidateIp` (5), `TestFindNaclForSubnet` (2), `TestBlockIp` (4), `TestUnblockIp` (3), `TestListActiveBlocks` (2) |
+
+These tests run against mocks and are not evidence that the module works on a real ONTAP. The real-environment records are in the [Group B verification results](../screenshots/group-b-verification-results.md).
 
 ---
 
