@@ -1281,6 +1281,131 @@ def mask_ssd_auto_increase_screenshots() -> list[str]:
     return unrecognized
 
 
+# --- Account profile areas (display name, organization, avatar) ---
+REPO_ROOT = SCRIPT_DIR.parent.parent
+
+_Box = tuple[int, int, int, int]
+_DATADOG_SIDEBAR_COLOR = (41, 46, 57)
+
+# 以前の撮影後処理で塗られた暗い矩形。プロフィール欄の一部がこの下にあり、
+# 上から塗り直すと矩形の縁が崩れるので、塗った後に元の画素を戻す。
+_DATADOG_OVERLAY_1680 = (0, 826, 61, 906)
+_DATADOG_OVERLAY_1920 = (0, 980, 91, 1080)
+
+# ファイル -> (撮影時サイズ, 塗る領域の一覧, 戻す領域)
+# 領域の塗り色は、領域内で最も多い色 (背景色) を画素から取る。
+# 塗るのは表示名・ユーザー名・所属組織・アバターに限る。
+ACCOUNT_PROFILE_MASKS: dict[str, tuple[tuple[int, int], list[_Box], _Box | None]] = {
+    # --- docs/screenshots (Datadog、3024x1618。サイドバー下部とウェルカムバナー) ---
+    "docs/screenshots/01-datadog-otel-logs-arrival.png": (
+        (3024, 1618), [(0, 1430, 320, 1512), (345, 95, 590, 135)], None),
+    "docs/screenshots/02-datadog-otel-structured-attributes.png": (
+        (3024, 1618), [(0, 1430, 320, 1512), (345, 95, 590, 135)], None),
+    "docs/screenshots/datadog-pipeline-config.png": (
+        (3024, 1618), [(0, 1430, 320, 1512), (345, 95, 590, 135)], None),
+    # --- docs/screenshots (Datadog、サイドバー下部) ---
+    "docs/screenshots/datadog-audit-trail-client-ip.png": (
+        (3024, 1718), [(0, 1527, 320, 1610)], None),
+    "docs/screenshots/datadog-audit-trail-user-path.png": (
+        (3010, 1708), [(0, 1525, 308, 1608)], None),
+    "docs/screenshots/datadog-arp-logs-explorer.png": (
+        (1512, 861), [(0, 765, 160, 806)], None),
+    "docs/screenshots/datadog-fsxn-log-detail.png": (
+        (1512, 861), [(0, 765, 160, 806)], None),
+    "docs/screenshots/datadog-fsxn-logs-live.png": (
+        (1512, 861), [(0, 765, 160, 806)], None),
+    "docs/screenshots/datadog-monitors-fsxn.png": (
+        (1512, 861), [(0, 765, 160, 806)], None),
+    # --- docs/screenshots (Datadog、バナーと Organization 表示) ---
+    "docs/screenshots/datadog-xml-audit-logs-arrival.png": (
+        (1512, 809), [(60, 47, 185, 68), (706, 92, 824, 110)], None),
+    # --- docs/screenshots (AWS コンソール右上のユーザー名) ---
+    "docs/screenshots/automated-response/05-lambda-log-stream-detail.png": (
+        (3024, 1610), [(2890, 55, 3010, 95)], None),
+    "docs/screenshots/automated-response/06-lambda-log-events-search.png": (
+        (3024, 1610), [(2890, 55, 3010, 95)], None),
+    "docs/screenshots/automated-response/stepfunctions-execution-succeeded.png": (
+        (3024, 1722), [(2890, 55, 3010, 95)], None),
+    # --- docs/screenshots (Dynatrace、Sumo Logic のサイドバー下部アカウント表示) ---
+    "docs/screenshots/dynatrace/dynatrace-logs-1record.png": (
+        (1512, 809), [(10, 728, 140, 762)], None),
+    "docs/screenshots/dynatrace/dynatrace-logs-viewer.png": (
+        (1512, 809), [(10, 728, 140, 762)], None),
+    "docs/screenshots/dynatrace/dynatrace-logs.png": (
+        (1512, 809), [(10, 728, 140, 762)], None),
+    "docs/screenshots/sumo-logic/sumo-logic-log-arrival.png": (
+        (1512, 809), [(8, 778, 248, 802)], None),
+    "docs/screenshots/sumo-logic/sumo-logic-search.png": (
+        (1512, 809), [(8, 778, 248, 802)], None),
+    # --- integrations/datadog/screenshots ---
+    "integrations/datadog/screenshots/datadog-cloud-siem-detection-rules.png": (
+        (1920, 1080), [(91, 975, 160, 1022), (568, 610, 686, 638)],
+        _DATADOG_OVERLAY_1920),
+    "integrations/datadog/screenshots/datadog-soc-triage-runbook.png": (
+        (1920, 1080), [(91, 975, 160, 1022), (462, 249, 588, 270)],
+        _DATADOG_OVERLAY_1920),
+    # サイドバーのプロフィール欄に加え、Top 10 表の 1 行目の人名風メールアドレス
+    # (OCR がメールアドレスとして検出する) も塗る
+    "integrations/datadog/screenshots/datadog-dashboard-enhanced.png": (
+        (1680, 1151), [(0, 636, 125, 666), (1110, 444, 1296, 459)], None),
+}
+for _name in (
+    "datadog-log-based-metrics.png",
+    "datadog-log-explorer-facets.png",
+    "datadog-log-pipeline-fsxn.png",
+    "datadog-monitors-fsxn.png",
+    "datadog-sds-configuration.png",
+    "datadog-sensitive-data-scanner.png",
+):
+    ACCOUNT_PROFILE_MASKS[f"integrations/datadog/screenshots/{_name}"] = (
+        (1680, 906), [(0, 806, 160, 848)], _DATADOG_OVERLAY_1680)
+
+
+def _dominant_color(img: Image.Image, box: _Box) -> tuple[int, ...]:
+    """領域内で最も多い色 (= 背景色) を返す。"""
+    colors = img.crop(box).getcolors(maxcolors=1 << 24) or []
+    return max(colors, key=lambda c: c[0])[1]
+
+
+def mask_account_profile_screenshots() -> list[str]:
+    """アカウントのプロフィール欄 (表示名・組織名・アバター) を塗りつぶす。
+
+    対象は ACCOUNT_PROFILE_MASKS の画像。座標は撮影時のサイズに対するもので、
+    サイズが違う画像 (別のズームで撮り直したもの) は塗らずにファイル名を返し、
+    main() が非 0 で終了する。塗り色は領域の背景色を画素から取る。
+    塗り直しても結果が変わらない (冪等)。
+
+    Returns:
+        想定外のサイズで塗れなかったファイル名の一覧。
+    """
+    unrecognized: list[str] = []
+    for rel, (size, boxes, keep) in ACCOUNT_PROFILE_MASKS.items():
+        filepath = REPO_ROOT / rel
+        if not filepath.exists():
+            print(f"  ⏭  {rel}: ファイルが見つかりません")
+            unrecognized.append(rel)
+            continue
+        img = Image.open(filepath)
+        img.load()
+        if img.size != size:
+            print(f"  ⚠  {rel}: {img.size} (想定 {size}) のため塗っていません")
+            unrecognized.append(rel)
+            continue
+        kept = img.crop(keep) if keep else None
+        for box in boxes:
+            # ImageDraw.rectangle は終端を含むので、半開区間の box を -1 して渡す
+            mask_region(
+                img,
+                (box[0], box[1], box[2] - 1, box[3] - 1),
+                color=_dominant_color(img, box),
+            )
+        if kept is not None and keep is not None:
+            img.paste(kept, keep[:2])
+        img.save(filepath)
+        print(f"  ✅ {rel}: {len(boxes)} 領域")
+    return unrecognized
+
+
 def main(target_dir: Path | None = None) -> None:
     """Run all masking operations.
 
@@ -1340,6 +1465,8 @@ def main(target_dir: Path | None = None) -> None:
 
     print("\n--- SSD 自動拡張 (Terraform T4) 分 ---")
     unmasked += mask_ssd_auto_increase_screenshots()
+    print("\n--- アカウントのプロフィール欄 (表示名・組織名・アバター) ---")
+    unmasked += mask_account_profile_screenshots()
 
     # Phase 2: PNG metadata stripping (all files)
     print()
