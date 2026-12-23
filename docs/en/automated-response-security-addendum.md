@@ -71,13 +71,16 @@ than summarised.
 |-------|--------|
 | The name-mapping API call succeeds and the entry is created | **Measured.** ONTAP 9.17.1P7D1, 2026-07-08: `block_smb_user (direct API) — PASS — 201 Created — index:99, CORP\testuser99`. See [E2E verification results](../screenshots/automated-response/e2e-verification-results.md) |
 | A deny mapping with `replacement: "nobody"` survives on an AD-joined SVM, where `" "` is auto-deleted within 30-60 s | **Measured.** ONTAP 9.17.1P7D1, July 2026. See [Automated Response Guide](automated-response-guide.md) |
+| After a block, an SMB mount is denied on a `mixed` style volume (workgroup SVM, no AD) and succeeds after the unblock | **Measured (once).** ONTAP 9.17.1P7D1, 2026-07-12, ap-northeast-1. After the block: `mount error(13): Permission denied`; after the unblock: `MOUNT_EXIT=0`. See items 6 and 8 in the [Group B verification results](../screenshots/group-b-verification-results.md). Not tried on an AD-joined SVM |
 | SMB access is actually denied on a `unix` style volume | **Not measured here.** Consistent with the documented mechanism and with external records |
 | SMB access is actually denied on an `ntfs` style volume | **Measured to be false elsewhere; never measured here.** The retracted claim asserted the opposite |
 
-**No test in this repository has ever attempted SMB access after a block.** The E2E record
-tests the API call, and `201 Created` was read as containment. The security style of the
-volumes in that environment was not recorded, so even the `unix` case has no local
-evidence.
+**The 2026-07-08 E2E record did not attempt SMB access after the block.** It tests the API
+call, and `201 Created` was read as containment. The security style of the volumes in that
+environment was not recorded.
+
+One record of SMB access after a block exists: the 2026-07-12 [Group B verification results](../screenshots/group-b-verification-results.md).
+It covers a `mixed` style volume; there is no record for `unix` or `ntfs`.
 
 > **Trap when measuring this yourself**: test with a non-administrator account. Members of
 > the administrators group bypass the permission check, which produces a false "the block

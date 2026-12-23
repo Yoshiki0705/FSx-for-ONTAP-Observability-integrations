@@ -424,6 +424,8 @@ aws cloudformation delete-stack --stack-name fsxn-automated-response
 
 ### NFS ブロック: Before/After
 
+> **記録の紐づけに関する注記**: 以下の出力が、どの実行のものかは、記録の紐づけが取れていません。[Group B 検証結果](../screenshots/group-b-verification-results.md)（2026-07-12）には、`block_nfs_ip` が export-policy ルールの作成で HTTP 400 になり FAIL と記録された行があります。一方、この出力のファイル時刻は `Jul 12 16:00` で、その記録の実行と同じ実行かどうかは確認できていません。この出力を、`block_nfs_ip` が成功した記録として引用しないでください。
+
 **Before（アクセス許可）**:
 ```
 $ ls -la /mnt/fsxn/
