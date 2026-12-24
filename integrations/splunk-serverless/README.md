@@ -46,6 +46,21 @@ FSx for ONTAP → TCP 9898 → ECS Fargate → SQS → Lambda (-fpolicy) → Spl
 > `statusCode` response contract instead, because EventBridge has no per-item
 > failure protocol.
 
+### Alternative: CloudWatch Logs OTLP Subscription Filter (logs already in CloudWatch Logs)
+
+Since December 2026, a CloudWatch Logs subscription filter can send to an OTLP
+HTTPS endpoint. With the Splunk Connect for OTLP add-on on Splunk Enterprise,
+logs that are already in a log group reach Splunk without a Lambda function:
+
+```
+CloudWatch Logs log group → subscription filter (OTLP, API key auth) → Splunk Connect for OTLP → Splunk index
+```
+
+Audit logs read from S3 Access Points do not pass through CloudWatch Logs, so this
+does not replace the paths above. Tested once on port 443; port 4318 did not
+deliver data (the documentation now allows port 443 only), and events land in `index=main` unless Splunk routes them. See
+[Observability updates around re:Invent 2026](../../docs/en/reinvent-2026-observability-updates.md#results-of-the-otlp-delivery-test-to-splunk).
+
 ### Alternative: Firehose Path (High Volume)
 
 For sustained high-volume logs (>1000 events/sec), use Kinesis Data Firehose with its built-in Splunk destination:

@@ -66,6 +66,20 @@ DNS レコード（`http-inputs-<stack>.splunkcloud.com`）が確実に払い出
 
 ---
 
+## CloudWatch Logs の OTLP サブスクリプションフィルター経路 — 1 回確認
+
+2026-12-24 に `ap-northeast-1` で、OTLP の宛先を持つ CloudWatch Logs のサブスクリプション
+フィルターが、Splunk Connect for OTLP v0.4.1 アドオンを入れた Splunk Enterprise 9.4.18 に
+サンプルのログイベントを届けました。届いたのは「API キー」方式（ヘッダー `Authorization`、
+シークレットの値 `Splunk <HEC トークン>`）でポート 443 を使った場合で、ポート 4318 では
+データが届きませんでした（現行のドキュメントは 443 番だけを許可）。「Bearer トークン」方式は作成時に拒否されました。イベントは
+トークンの既定のインデックスではなく `index=main` に入りました。構成、結果、測っていない
+ことは [re:Invent 2026 期間のオブザーバビリティ関連アップデート](reinvent-2026-observability-updates.md#splunk-への-otlp-配信の検証結果)にあります。
+
+このリポジトリの監査ログは CloudWatch Logs を通らないので、この経路では送られません。
+
+---
+
 ## 記録されていない項目
 
 | 項目 | 状態 |

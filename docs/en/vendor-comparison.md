@@ -100,6 +100,16 @@ S3 AP → Lambda (OTLP) → OTel Collector → Multiple Backends
 - ❌ Requires Collector infrastructure (ECS Fargate recommended)
 - ❌ Additional operational complexity
 
+### Pattern D: CloudWatch Logs Subscription Filter (OTLP)
+```
+CloudWatch Logs → Subscription filter (OTLP over HTTPS) → Vendor OTLP endpoint
+```
+- ✅ No Lambda function or Collector to run for logs already in CloudWatch Logs
+- ✅ Credentials stay in Secrets Manager; the filter stores only the secret ARN
+- ❌ Applies only to logs in CloudWatch Logs; FSx for ONTAP audit logs read through S3 Access Points do not get there on their own
+- ❌ The endpoint needs a public DNS name on port 443 (as of 2026-12-26), and CloudWatch Logs source IPs are not published
+- ❌ Splunk: tested once with Splunk Enterprise and the OTLP input add-on; port 4318 did not deliver data (the documentation now allows port 443 only), and index routing needs Splunk-side configuration ([test results](reinvent-2026-observability-updates.md#results-of-the-otlp-delivery-test-to-splunk))
+
 ## Emerging / Beta Vendors Under Evaluation
 
 The vendors below are **not yet part of the "Supported Vendors" table above** — no real end-to-end send has been confirmed against a live account for them yet, even where code and config already exist in this repo. They are tracked here because their platform has recently added a relevant capability, and a documentation-first feasibility assessment (at minimum) has been completed.
