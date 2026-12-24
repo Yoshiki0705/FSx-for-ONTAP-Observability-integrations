@@ -525,6 +525,10 @@ Detects: internal IPs (10.x/172.16-31.x/192.168.x), AWS Account IDs, internal ho
 ### Technical reference / guide docs
 - 必須要素: エグゼクティブサマリの結論、FAQ/よくある誤解、選択フローチャート（mermaid 可）、OT/IT セキュリティ考慮（該当時）、段階的導入ステップ、Related Documents（逆リンク）、≥10 の inline トピック別ノート（役職名ではなく `**XXXに関する補足**` 形式のラベル）。
 
+### 最初に読む AWS の一次情報
+- FSx for ONTAP の仕様・上限・性能を書く前、または「未確認」「記載がない」と報告する前に、AWS の [Quotas](https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/limits.html) と [Performance](https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/performance.html) の 2 ページを全文で読む。Hub や過去の記録は、この 2 ページの代わりにならない。手順は [docs/agent/primary-sources.md](docs/agent/primary-sources.md)。
+- 仕様の主張と測定結果は、AWS の User Guide、API Reference、AWS Blog、What's New と突き合わせ、読んだ日を文書に残す。
+
 ### Before committing docs
 ```bash
 gitleaks detect --config .gitleaks.toml --no-git --source .
