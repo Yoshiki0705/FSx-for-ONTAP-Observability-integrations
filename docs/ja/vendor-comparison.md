@@ -100,6 +100,16 @@ S3 AP → Lambda (OTLP) → OTel Collector → 複数バックエンド
 - ❌ Collector インフラが必要（ECS Fargate 推奨）
 - ❌ 運用の複雑さが増加
 
+### パターン D: CloudWatch Logs のサブスクリプションフィルター（OTLP）
+```
+CloudWatch Logs → サブスクリプションフィルター (HTTPS の OTLP) → ベンダーの OTLP エンドポイント
+```
+- ✅ CloudWatch Logs にあるログなら、Lambda 関数も Collector も運用しなくてよい
+- ✅ 認証情報は Secrets Manager に置き、フィルターはシークレットの ARN だけを持つ
+- ❌ CloudWatch Logs にあるログだけが対象。S3 Access Points から読む FSx for ONTAP の監査ログは、そのままでは CloudWatch Logs に入らない
+- ❌ エンドポイントには 443 番（2026-12-26 時点）の公開 DNS 名が必要で、CloudWatch Logs の送信元 IP は公開されていない
+- ❌ Splunk: Splunk Enterprise と OTLP 入力アドオンで 1 回確認した。4318 番ではデータが届かず（現行のドキュメントは 443 番だけを許可）、インデックスの振り分けには Splunk 側の設定が要る（[検証結果](reinvent-2026-observability-updates.md#splunk-への-otlp-配信の検証結果)）
+
 ## 検証中・β版ベンダー
 
 以下のベンダーは、上記の「対応ベンダー一覧」表には**まだ含まれていません** — 本リポジトリにコードや設定が既に存在する場合でも、実際のアカウントへの E2E 送信確認がまだできていません。プラットフォーム側に関連機能が最近追加され、少なくともドキュメントベースの技術検証が完了しているため、ここで進捗を追跡しています。

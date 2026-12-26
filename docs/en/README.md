@@ -311,6 +311,7 @@ English and Japanese indexes always list the same set.
 - [FSx for ONTAP Management & Monitoring Decision Tree](decision-tree-management-monitoring.md)
 - [AWS-Native Alternative Matrix — System Manager / Workload Factory / DII](native-alternative-matrix.md)
 - [Vendor Comparison](vendor-comparison.md)
+- [Observability updates around re:Invent 2026 and what they change in this repository](reinvent-2026-observability-updates.md)
 - [Comparison: EC2-Based Pattern vs Serverless Pattern](ec2-comparison.md)
 - [Existing Audit Tool Coexistence Guide](existing-audit-tool-coexistence.md)
 - [File Access Audit Log — Format Comparison & Architecture Options](file-access-audit-format-comparison.md)
