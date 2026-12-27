@@ -151,6 +151,42 @@ table.put_item(
 
 Supports concurrent workers, deduplication, retry tracking, and poison-pill detection.
 
+### Lease-based claim (design proposal, not implemented)
+
+No handler or shared module in this repository implements this section. It records a design that a Level 3 deployment could adopt, so that a worker that dies while holding an object does not block it indefinitely.
+
+`shared/python/object_ledger.py` claims an object with a conditional `PutItem` and sets `status` to `processing`. The claim carries no expiry, and the condition has no branch that reclaims a `processing` item for the same ETag. If a worker is killed between the claim and `mark_success` or `mark_failure`, the item stays in `processing`. Read the module's TTL notes before relying on expiry to clear it.
+
+A lease variant would add one attribute and one condition:
+
+| Attribute | Purpose |
+|---|---|
+| `lease_expiry` (epoch seconds) | Time after which another worker may take the object |
+| `updated_at` | Lets you derive the age of the oldest unfinished claim for an alarm |
+
+```python
+table.update_item(
+    Key={"object_key": key},
+    UpdateExpression="SET #s = :processing, lease_expiry = :expiry, updated_at = :now",
+    ConditionExpression="attribute_not_exists(object_key) OR #s = :failed OR lease_expiry < :now_epoch",
+    ExpressionAttributeNames={"#s": "status"},
+    ExpressionAttributeValues={
+        ":processing": "PROCESSING",
+        ":failed": "FAILED",
+        ":expiry": now_epoch + lease_seconds,
+        ":now": now_iso,
+        ":now_epoch": now_epoch,
+    },
+)
+```
+
+Points to settle before implementing, none of which has been tested:
+
+- Choose `lease_seconds` longer than the Lambda timeout, otherwise a live worker can lose its claim. The value is a deployment choice; this document gives none.
+- A worker that loses the claim after a slow send can still finish the send, so a reclaimed object can be delivered twice. The delivery guarantee stays at-least-once.
+- Alarm on the oldest `PROCESSING` item whose `lease_expiry` has passed, to detect failures that bypass the normal retry path.
+- If one table serves several file systems or SVMs, include the file system ID and SVM name in the key (for example `{file-system-id}#{svm}#{key}`) so that keys from different file systems cannot collide.
+
 ## Common Failure Scenarios
 
 | Scenario | Quickstart Behavior | Production Recommendation |

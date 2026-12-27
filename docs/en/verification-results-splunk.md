@@ -71,6 +71,22 @@ recorded end-to-end run either.
 
 ---
 
+## CloudWatch Logs OTLP subscription filter path — checked once
+
+On 2026-12-24 in `ap-northeast-1`, a CloudWatch Logs subscription filter with an
+OTLP destination delivered sample log events to Splunk Enterprise 9.4.18 running
+the Splunk Connect for OTLP v0.4.1 add-on. It worked with the "API key" scheme
+(header `Authorization`, secret value `Splunk <HEC token>`) on port 443, and did
+not deliver data on port 4318 (the documentation now allows port 443 only). The "Bearer token" scheme was rejected at creation.
+The events landed in `index=main`, not in the token's default index. Setup,
+results and what was not measured:
+[Observability updates around re:Invent 2026](reinvent-2026-observability-updates.md#results-of-the-otlp-delivery-test-to-splunk).
+
+This path does not carry this repository's audit logs, which do not pass through
+CloudWatch Logs.
+
+---
+
 ## What is not recorded
 
 | Item | Status |

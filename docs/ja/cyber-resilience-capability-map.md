@@ -120,6 +120,8 @@ ONTAP ARP（Autonomous Ransomware Protection）が、ネイティブのファイ
 >
 > 本リポジトリは、Amazon FSx for NetApp ONTAP の論理エアギャップボールト（LAG ボールト）に関わる AWS Backup と AWS Resource Access Manager（RAM）のイベントフィードも提供します（`shared/templates/aws-backup-events.yaml`）。3 本の EventBridge ルールが、バックアップ/コピー/リストアのジョブ状態変更、RAM のリソース共有状態変更、RAM 共有の取り消し（CloudTrail 経由）を CloudWatch Logs のロググループへ送り、メトリクスフィルタがそれらを `FsxOntap/Backup` メトリクス（`BackupJobFailed`、`CopyJobFailed`、`BackupCompletedWithIssues`、`RestoreJobFailed`、`RamShareRevoked`）に変換して、既存の SNS トピックに紐づく CloudWatch アラームを発火させます。「Completed with issues」は `COMPLETED` に到達しつつステータスメッセージを伴うバックアップジョブとして検知するものであり、独立した EventBridge の状態ではなく、コピージョブには適用されません。同じレコードは共有の `aws_backup_event` 正規化モジュールを通じて Datadog と Elastic にも配信されます。RAM の取り消し検知には、管理イベントを記録する既存の CloudTrail 証跡が前提となります。
 
+このテンプレートは、サイバーレジリエンスのリポジトリの測定で実環境に配備して確認しました（1 回）。CloudWatch Logs に残ったイベント 179 件を書き出し、失敗イベントの件数がメトリクスフィルターの値と `AWS/Backup` のメトリクスの値に一致しました（バックアップの失敗 1 件、コピーの失敗 3 件）。ジョブの失敗は意図的には起こしていません。測定の記録は[復旧の測定結果](https://github.com/Yoshiki0705/FSx-for-ONTAP-Cyber-Resilience-Patterns/blob/main/docs/ja/recovery-measurement-results.md)にあります。
+
 ### 代替の実装パス
 
 | アプローチ | 仕組み | 適合する場面 |
@@ -205,6 +207,8 @@ RC.CO（関係者レベルの復旧連携）は最小限のカバーに留まり
 | **DII SWS の自動 Snapshot リストア**（ベンダー SaaS） | 検知時点で取得された自動 Snapshot によりリストアが簡略化されますが、リストア自体は依然手動の ONTAP 操作です — DII SWS も、アラート以上の RC.CO ツールは公開していません。 | 本リポジトリの Respond フェーズの Snapshot（RC.RP 検証レイヤーを追加する前の状態）に相当する成熟度レベルです — 執筆時点で、DII SWS が本リポジトリと同等の FlexClone ベースのリストア前検証ステップを公開している様子は見られません。 |
 
 **ステータス**: ✅ FlexClone 事前フィルタによる RC.RP 検証は完全対応（高速な事前フィルタであり、完全なフォレンジックスキャンではない）。⚠️ 実際のエンドツーエンドのリストアリハーサルは組み合わせが必要 — FSx for ONTAP 向けには AWS Backup のリストアテストが推奨される AWS ネイティブの補完です。⚠️ RC.CO の関係者連携は依然、本リポジトリでは最小限の SNS 信号のまま。
+
+- cyber リポジトリの[復旧時間と復旧点の目標のガイド](https://github.com/Yoshiki0705/FSx-for-ONTAP-Cyber-Resilience-Patterns/blob/main/docs/ja/recovery-objectives-guide.md#復旧の層ごとの特徴と実測の所在)は、この文書を、復旧の層ごとの実測の所在として挙げています。値はそちらに写されていません。
 
 ---
 

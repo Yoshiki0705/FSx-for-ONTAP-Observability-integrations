@@ -124,7 +124,7 @@ def target_files() -> list[Path]:
         return [
             p
             for p in sorted(ROOT.rglob("*.md"))
-            if not any(part in SKIP for part in p.parts)
+            if not any(part in SKIP for part in p.relative_to(ROOT).parts)
         ]
     paths = {ROOT / rel for rel in out.split("\0") if rel}
     return sorted(p for p in paths if p.is_file())

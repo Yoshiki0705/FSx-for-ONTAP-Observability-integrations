@@ -89,6 +89,8 @@ FSx for ONTAP の CloudWatch 監視設計は、4 つの問いに順に答えま�
 >
 > このカタログのカスタムコレクターはどれも、ONTAP の管理エンドポイントへの経路を持つ VPC で動き、メトリクスを公開するには NAT ゲートウェイか `com.amazonaws.<region>.monitoring` のインターフェースエンドポイントが必要です。2026-10-06 の Qtree の実行では、このエンドポイントを手で作る必要がありました（記録の所見 QF4）。
 
+- cyber リポジトリの[復旧の測定結果](https://github.com/Yoshiki0705/FSx-for-ONTAP-Cyber-Resilience-Patterns/blob/main/docs/ja/recovery-measurement-results.md#先行記録との関係)は、この記録を、測定の土台にする先行記録として挙げています。値はそちらに写されていません。
+
 ## CloudWatch による監視
 
 CloudWatch ネイティブ経路は、ONTAP System Manager の性能・容量の各ビューを CloudWatch に置くため、日常の監視で ONTAP System Manager を開く必要がなくなります。クォータのビューについては、Qtree メトリクスを CloudWatch に公開する、実装済みでコード確認済みの経路を本リポジトリが提供しています。2026-10-06 に第 1 世代のファイルシステムで、4 回のポーリングサイクルにわたる公開を観測し、クォータアラームが OK から ALARM へ遷移して OK に戻ることを確認しました（下記の Qtree 節を参照）。機能単位のマッピング（System Manager ビュー → CloudWatch メトリクス → テンプレート）は [native-alternative-matrix.md](native-alternative-matrix.md) にあります。本節では、そのマッピングの背後にある 3 つのテンプレートを記載します。
@@ -224,7 +226,7 @@ NetApp は [github.com/NetApp/FSx-ONTAP-monitoring](https://github.com/NetApp/FS
 
 Harvest + Prometheus 経路（ハブが CloudWatch の代わりに案内することがある経路）については、同等の NetApp 公開ツールは [NetApp Harvest](https://github.com/NetApp/harvest) で、本リポジトリでは [management-console/](../../management-console/README.md) に実装されています。Harvest は ONTAP の全メトリクス集合（プロトコル・アグリゲート・ノードの各レベル）が必要なチームに適し、CloudWatch はコレクターを運用せず AWS ネイティブの監視プレーンでメトリクスが欲しいチームに適します。
 
-> **中立性に関する補足**: トレードオフは対称です。NetApp リファレンスリポジトリは、リージョン単位の 1 スタックで ONTAP をより広くカバーし（ボリューム・LUN・SnapMirror・EMS）、再デプロイなしで新しいファイルシステムにアラームを加え、README の免責どおりアラームの後片付けは運用者に委ねます。Lambda のソースはサブツリーにありません。ここのテンプレートは範囲が狭く固定で複数スタックに分割され、すべてのアラームを IaC の状態に置き、SnapMirror のコレクターは T2 の Terraform モジュールにだけあり（1 つの SVM の中の関係で、サンプル実行 1 回により実環境で検証済み）、CloudFormation にはなく、Qtree アラームが実データで発火することを観測したのは、第 1 世代・HA ペア 1 つのファイルシステムだけです（上記のアラームに関する補足を参照）。AWS のサンプルはクールダウン付きで SSD の拡張を自動化しますが、顧客が決める上限値はありません。T4 はガードを加えたもので、実装済み・オフライン検証済み、元に戻せる経路は実環境で検証済みで、実際の拡張も 2026-10-12 に使い捨ての第 1 世代・HA ペア 1 つのファイルシステムで 1 回行いました（[記録](verification-results-cloudwatch-monitoring.md#ssd-容量の実際の拡張2026-10-12-の実行)）。どれが適するかは、必要なメトリクスの広さ、スタックの管理方法の好み、自動化にどこまで任せたいかで決まるものであり、どれかが上位という話ではありません。
+> **中立性に関する補足**: トレードオフは対称です。NetApp リファレンスリポジトリは、リージョン単位の 1 スタックで ONTAP をより広くカバーし（ボリューム・LUN・SnapMirror・EMS）、再デプロイなしで新しいファイルシステムにアラームを加え、README の免責どおりアラームの後片付けは運用者に委ねます。Lambda のソースはサブツリーにありません。ここのテンプレートは範囲が狭く固定で複数スタックに分割され、すべてのアラームを IaC の状態に置き、SnapMirror のコレクターは T2 の Terraform モジュールにだけあり（1 つの SVM の中の関係で、サンプル実行 1 回により実環境で検証済み）、CloudFormation にはなく、Qtree アラームが実データで発火することを観測したのは、第 1 世代・HA ペア 1 つのファイルシステムだけです（上記のアラームに関する補足を参照）。AWS のサンプルはクールダウン付きで SSD の拡張を自動化しますが、利用者が決める上限値はありません。T4 はガードを加えたもので、実装済み・オフライン検証済み、元に戻せる経路は実環境で検証済みで、実際の拡張も 2026-10-12 に使い捨ての第 1 世代・HA ペア 1 つのファイルシステムで 1 回行いました（[記録](verification-results-cloudwatch-monitoring.md#ssd-容量の実際の拡張2026-10-12-の実行)）。どれが適するかは、必要なメトリクスの広さ、スタックの管理方法の好み、自動化にどこまで任せたいかで決まるものであり、どれかが上位という話ではありません。
 
 ## Terraform の方針
 

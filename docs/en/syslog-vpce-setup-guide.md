@@ -173,6 +173,12 @@ An empty list a few minutes after the destination was created means the new dest
 
 > **TLS delivery note:** Observed on 2026-10-09. With the destination addressed by the endpoint IP, port 6514 and `tcp_encrypted`, the `POST` returned 201 and ONTAP set `verify_server: true`, but nothing reached the log group in about 4 minutes, and ONTAP wrote no EMS event about it. Addressing it by `syslog-logs.<region>.amazonaws.com` instead was rejected with "Cannot resolve the destination host", because the cluster could not resolve that name. Port 1514 with `tcp_unencrypted` delivered its first line about 3 seconds after it was created. The cause is inferred, not confirmed: ONTAP's certificate check cannot match an IP address against the endpoint certificate's name. After creating a destination, check that its own audit line arrives before relying on it ([Check That Lines Arrive](#check-that-lines-arrive)).
 
+> **2026-12-04 observation note**
+>
+> On a different test file system (first generation SINGLE_AZ_1, 128 MBps, ap-northeast-1, ONTAP 9.19.1P4), a destination to the same kind of endpoint was created through the ONTAP REST endpoint `/api/security/audit/destinations`. The first attempt could not be created because the cluster could not resolve the endpoint's private DNS name (ONTAP error 9240604). Specifying the IP instead of the name was rejected by the connectivity-check ping (9240603). The second attempt used the endpoint IP, `force=true`, `tcp_encrypted`, port 6514, and `verify_server` set to false. It was created, and for all 20 of 20 management operations the audit line reached the log group. From the return of the call to the arrival of the line, the delay was 3.0 seconds at minimum, 3.4 seconds at median, and 8.1 seconds at maximum.
+>
+> This observation and the 2026-10-09 one (a 6514 destination returned 201 and nothing arrived) differ in file system, ONTAP version, and the settings specified. Which difference changed the result has not been checked. Each is a single observation, and whether other environments give the same result is unconfirmed.
+
 > **Production security hardening:** apply the following three measures in production.
 >
 > | Measure | Detail |

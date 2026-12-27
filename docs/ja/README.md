@@ -309,6 +309,7 @@ EMS / FPolicy ハンドラを提供する 9 ベンダーは共通の実装を共
 - [FSx for ONTAP 管理・監視 Decision Tree](decision-tree-management-monitoring.md)
 - [AWS ネイティブ代替マトリクス — System Manager / Workload Factory / DII](native-alternative-matrix.md)
 - [ベンダー比較](vendor-comparison.md)
+- [re:Invent 2026 期間のオブザーバビリティ関連アップデートと、このリポジトリへの影響](reinvent-2026-observability-updates.md)
 - [EC2 ベースパターンとサーバーレスパターンの比較](ec2-comparison.md)
 - [既存監査ツールとの共存ガイド](existing-audit-tool-coexistence.md)
 - [ファイルアクセス監査ログ — フォーマット比較 & アーキテクチャ選択肢](file-access-audit-format-comparison.md)

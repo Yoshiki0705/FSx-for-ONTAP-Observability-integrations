@@ -57,11 +57,11 @@ Search in Datadog (or other vendor):
 
 ```
 # Datadog search query
-source:fsxn-ems @attributes.event_name:arw.volume.state
+source:fsxn-ems @attributes.event_name:callhome.arw.activity.seen
 ```
 
 Information to verify:
-- **severity**: `alert` (high probability) or `warning` (moderate probability)
+- **severity**: `alert` (the severity of `callhome.arw.activity.seen`)
 - **volume_name**: Affected volume name
 - **state**: `attack-detected` or `attack-suspected`
 - **timestamp**: Detection time
@@ -259,7 +259,7 @@ ssh admin@<management-ip> "volume mount -vserver <svm-name> -volume <clone-name>
 {
   "name": "FSx-ONTAP ARP Ransomware Detection Alert",
   "type": "log alert",
-  "query": "source:fsxn-ems @attributes.event_name:arw.volume.state @attributes.severity:alert",
+  "query": "source:fsxn-ems @attributes.event_name:callhome.arw.activity.seen @attributes.severity:alert",
   "message": "🚨 ONTAP ARP detected suspicious activity\n\nVolume: {{@attributes.parameters.volume_name}}\nState: {{@attributes.parameters.state}}\nSeverity: {{@attributes.severity}}\n\nVerify the alert and follow the incident response guide.\nResponse guide: docs/en/arp-incident-response-guide.md",
   "options": {
     "thresholds": {"critical": 0},
@@ -272,8 +272,8 @@ ssh admin@<management-ip> "volume mount -vserver <svm-name> -volume <clone-name>
 
 | Alert Name | Query | Severity | Notify |
 |-----------|--------|----------|--------|
-| ARP Attack Detected | `source:fsxn-ems arw.volume.state severity:alert` | Critical | Security Team + Slack |
-| ARP Suspect Detected | `source:fsxn-ems arw.volume.state severity:warning` | Warning | Storage Admins |
+| ARP Attack Detected | `source:fsxn-ems callhome.arw.activity.seen` | Critical | Security Team + Slack |
+| ARP State Change | `source:fsxn-ems arw.volume.state` | Info | Storage Admins |
 | Mass File Deletion | `source:fsxn-fpolicy operation:delete` count > 100/5min | Warning | Storage Admins |
 | Abnormal Extension Change | `source:fsxn-fpolicy operation:rename` + unknown ext | Warning | Security Team |
 

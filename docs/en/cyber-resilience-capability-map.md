@@ -106,6 +106,8 @@ Per-user *behavioral* anomaly detection (distinguishing this user's current acce
 
 > **Backup / LAG-vault event-feed note**: This repository also surfaces an AWS Backup / logically-air-gapped-vault (LAG-vault) and AWS Resource Access Manager (RAM) event feed (`shared/templates/aws-backup-events.yaml`). Three EventBridge rules route backup/copy/restore job state changes, RAM resource-sharing state changes, and RAM share revocation (via CloudTrail) to a CloudWatch Logs group, where metric filters turn them into `FsxOntap/Backup` metrics (`BackupJobFailed`, `CopyJobFailed`, `BackupCompletedWithIssues`, `RestoreJobFailed`, `RamShareRevoked`) with CloudWatch alarms on an existing SNS topic. "Completed with issues" is detected as a backup job that reached `COMPLETED` carrying a status message — it is not a distinct EventBridge state and does not apply to copy jobs. The same records ship to Datadog and Elastic through the shared `aws_backup_event` normaliser. RAM-revocation detection requires an existing CloudTrail management-event trail.
 
+This template was deployed to a live environment and checked in the Cyber Resilience Patterns measurement (one run). The 179 events retained in CloudWatch Logs were exported, and the count of failure events matched both the metric-filter values and the `AWS/Backup` metric values (1 backup-job failure, 3 copy-job failures). No job failure was caused on purpose. The record is in the [recovery measurement results](https://github.com/Yoshiki0705/FSx-for-ONTAP-Cyber-Resilience-Patterns/blob/main/docs/en/recovery-measurement-results.md).
+
 ### Alternative implementation paths
 
 | Approach | How it works | Fit |
@@ -177,6 +179,8 @@ RC.CO (stakeholder-level recovery communication) is covered only minimally — t
 | **DII SWS automatic Snapshot restore** (vendor SaaS) | Automatic snapshots taken at detection time simplify restoration, but the restore itself remains a manual ONTAP operation — DII SWS does not publish RC.CO tooling beyond alerts either. | Comparable maturity level to this repo's Respond-phase snapshot alone (i.e., without the RC.RP verification layer this repo adds) — DII SWS does not appear to publish an equivalent FlexClone-based pre-restore verification step as of this writing. |
 
 **Status**: ✅ Full for RC.RP verification via the FlexClone pre-filter (fast pre-filter, not a full forensic scan). ⚠️ Requires assembly for an actual end-to-end restore rehearsal — AWS Backup restore testing is the recommended AWS-native complement for FSx for ONTAP specifically. ⚠️ RC.CO stakeholder coordination remains a minimal SNS signal in this repo.
+
+- The Cyber Resilience Patterns repository's [recovery objectives guide](https://github.com/Yoshiki0705/FSx-for-ONTAP-Cyber-Resilience-Patterns/blob/main/docs/en/recovery-objectives-guide.md#features-of-each-recovery-layer-and-where-the-measurements-are) cites this document as the place of the measurements for a recovery layer. Its values are not copied there.
 
 ---
 

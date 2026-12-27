@@ -27,12 +27,14 @@ ONTAP EMS event → HTTPS POST (immediate)
 | Attribute | Value |
 |-----------|-------|
 | Delivery model | Push (event-driven) |
-| Latency | **~30 seconds** (E2E verified, Tokyo region) |
+| Latency | **~30 seconds** (E2E verified, Tokyo region; value when the receiver is reachable from ONTAP) |
 | Protocol | HTTPS POST (TLS 1.2+) |
-| Format | JSON (configurable fields) |
+| Format | XML (observed in Adoption Playbook measurements; ONTAP 9.19.1P4D3) |
 | Filtering | ONTAP-side filter (event name, severity) |
-| Reliability | At-least-once (ONTAP retries on failure) |
+| Reliability | Do not assume retries. When the receiver returned HTTP 500, no retry was seen in 10 minutes of observation (Adoption Playbook measurement, one run) |
 | Configuration | `event notification destination create -rest-api-url <url>` |
+
+> **Reach**: EMS notifications reached only receivers in the file system's preferred subnet. To reach a receiver on the internet (such as API Gateway), place an HTTP proxy in the same subnet and specify it with `event config modify -proxy-url`. The measurement conditions are in the [Adoption Playbook note (Japanese)](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/observability/notes/ems-notifications-stay-in-the-preferred-subnet.md).
 
 **Best for**: Critical alerts requiring immediate action (ARP, HA failover, capacity critical).
 
@@ -79,9 +81,13 @@ EventBridge Scheduler (5 min) → Lambda
 
 | EMS Event | Severity | Description | Detection Use Case |
 |-----------|----------|-------------|-------------------|
-| `arw.volume.state` | alert | ARP detected ransomware-like activity | Immediate containment trigger |
-| `arw.volume.state` | warning | ARP suspects anomalous behavior | Investigation trigger |
+| `callhome.arw.activity.seen` | alert | ARP/AI detected possible ransomware activity | Immediate containment trigger |
+| `arw.volume.state` | notice | ARP enabled or disabled on a volume | Configuration drift |
+| `arw.new.file.extn.seen` | notice | New file extension observed (off by default; enable with `event-log modify`) | Investigation aid |
+| `arw.snapshot.created` | notice | ARP created a Snapshot (off by default; enable with `event-log modify`) | Investigation aid |
 | `arw.vserver.state` | notice | ARP mode changed (learning/active/disabled) | Configuration drift |
+
+The basis for the detection event is in the [Adoption Playbook note (Japanese)](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-protection/notes/arp-detection-is-notified-by-callhome-arw-activity-seen.md).
 
 #### ARP detection details
 
@@ -90,7 +96,7 @@ EventBridge Scheduler (5 min) → Lambda
 - Abnormal IOPS surge with encrypted data characteristics
 - Learning period: depends on the ARP generation. Older-generation ARP on a NAS FlexVol (9.10.1-9.15.1) spends 30 days in learning mode to establish a baseline; ARP/AI (FlexVol from 9.16.1, FlexGroup from 9.18.1) has none. See the [ARP generation table in the Adoption Playbook](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-protection/notes/snaplock-and-layered-ransomware-readiness.md) (Japanese)
 
-#### Automatic actions on `arw.volume.state` alert
+#### Automatic actions on `callhome.arw.activity.seen`
 
 1. ONTAP creates `Anti_ransomware_backup` snapshot automatically
 2. EMS event emitted → Webhook delivers to Observability platform
@@ -172,7 +178,7 @@ event notification destination create \
 # Create filter for critical events
 event filter create -filter-name critical-events
 event filter rule add -filter-name critical-events \
-  -type include -message-name arw.volume.state
+  -type include -message-name callhome.arw.activity.seen
 event filter rule add -filter-name critical-events \
   -type include -message-name wafl.quota.hardlimit.exceeded
 event filter rule add -filter-name critical-events \
@@ -184,7 +190,7 @@ event notification create \
   -destinations datadog-webhook
 ```
 
-**Latency**: ~30 seconds (verified)
+**Latency**: ~30 seconds (verified; when the receiver is reachable from the preferred subnet)
 **Use case**: Critical alerts requiring immediate action
 
 ### Pattern 2: Syslog VPCE → CloudWatch Logs → Log Alarm
@@ -246,7 +252,7 @@ event catalog show -message-name *quota*
 event catalog show -message-name *snapmirror*
 
 # View event details
-event catalog show -message-name arw.volume.state -instance
+event catalog show -message-name callhome.arw.activity.seen -instance
 ```
 
 ### Create Custom Filters
@@ -292,7 +298,7 @@ event log show -time >1h
 A: Real-time (push). ONTAP delivers EMS events immediately when they occur via Webhook (HTTPS POST) or syslog stream. There is no batching or scheduled delivery for EMS events.
 
 **Q:** What happens if the webhook destination is unavailable?
-A: ONTAP retries delivery. The exact retry behavior depends on ONTAP version, but events are buffered temporarily. For guaranteed delivery, use the syslog path to CloudWatch Logs (persistent storage) combined with webhook for low-latency alerting.
+A: Do not assume retries. When the receiver returned HTTP 500, no retry was seen in 10 minutes of observation (Adoption Playbook measurement, ONTAP 9.19.1P4D3, one run). The event remains in the EMS log. For reliable records, use the syslog path to CloudWatch Logs (persistent storage) combined with webhook for low-latency alerting.
 
 **Q:** Can I filter events at the ONTAP level?
 A: Yes. ONTAP event filters allow include/exclude rules by event name pattern and severity. This reduces noise and Lambda invocations. Only events matching the filter are sent to the destination.

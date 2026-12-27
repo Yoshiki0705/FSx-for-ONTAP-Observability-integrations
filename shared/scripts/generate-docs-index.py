@@ -168,6 +168,7 @@ CATEGORIES: list[tuple[str, str, list[str]]] = [
             "decision-tree-management-monitoring",
             "native-alternative-matrix",
             "vendor-comparison",
+            "reinvent-2026-observability-updates",
             "ec2-comparison",
             "existing-audit-tool-coexistence",
             "file-access-audit-format-comparison",
