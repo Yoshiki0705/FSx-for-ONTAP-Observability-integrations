@@ -34,7 +34,7 @@ ONTAP EMS event → HTTPS POST (immediate)
 | Reliability | Do not assume retries. When the receiver returned HTTP 500, no retry was seen in 10 minutes of observation (Adoption Playbook measurement, one run) |
 | Configuration | `event notification destination create -rest-api-url <url>` |
 
-> **Reach**: EMS notifications reached only receivers in the file system's preferred subnet. To reach a receiver on the internet (such as API Gateway), place an HTTP proxy in the same subnet and specify it with `event config modify -proxy-url`. The measurement conditions are in the [Adoption Playbook note (Japanese)](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/observability/notes/ems-notifications-stay-in-the-preferred-subnet.md).
+> **Reach**: EMS notifications reached only receivers in the file system's preferred subnet. To reach a receiver on the internet (such as API Gateway), place an HTTP proxy in the same subnet and specify it with `event config modify -proxy-url`. On a Multi-AZ file system, notifications reached only the subnet of the file server that was active at the time, so after a failover only receivers in the standby subnet were reached. Place a receiver (and a proxy) in each subnet, and switch `-proxy-url` and the mail server on failover and failback. The measurement conditions are in the [Adoption Playbook note (Japanese)](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/observability/notes/ems-notifications-stay-in-the-preferred-subnet.md).
 
 **Best for**: Critical alerts requiring immediate action (ARP, HA failover, capacity critical).
 
@@ -85,7 +85,7 @@ EventBridge Scheduler (5 min) → Lambda
 | `arw.volume.state` | notice | ARP enabled or disabled on a volume | Configuration drift |
 | `arw.new.file.extn.seen` | notice | New file extension observed (off by default; enable with `event-log modify`) | Investigation aid |
 | `arw.snapshot.created` | notice | ARP created a Snapshot (off by default; enable with `event-log modify`) | Investigation aid |
-| `arw.vserver.state` | notice | ARP mode changed (learning/active/disabled) | Configuration drift |
+| `arw.vserver.state` | notice | ARP state change on an SVM | Configuration drift |
 
 The basis for the detection event is in the [Adoption Playbook note (Japanese)](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-protection/notes/arp-detection-is-notified-by-callhome-arw-activity-seen.md).
 
@@ -98,7 +98,7 @@ The basis for the detection event is in the [Adoption Playbook note (Japanese)](
 
 #### Automatic actions on `callhome.arw.activity.seen`
 
-1. ONTAP creates `Anti_ransomware_backup` snapshot automatically
+1. ONTAP creates `Anti_ransomware_attack_backup` snapshot automatically
 2. EMS event emitted → Webhook delivers to Observability platform
 3. (This project) Automated response Lambda can block user/IP
 
@@ -108,8 +108,8 @@ The basis for the detection event is in the [Adoption Playbook note (Japanese)](
 |-----------|----------|-------------|-------------------|
 | `wafl.vol.autoSize.done` | notice | Volume auto-resized | Capacity trending |
 | `wafl.vol.autoSize.fail` | error | Volume auto-resize failed | Urgent: space exhaustion imminent |
-| `wafl.quota.softlimit.exceeded` | warning | Qtree/user quota soft limit exceeded | Warn user/admin |
-| `wafl.quota.hardlimit.exceeded` | error | Qtree/user quota hard limit exceeded (writes blocked) | Critical: production impact |
+| `quota.softlimit.exceeded` | notice | Qtree/user quota soft limit exceeded | Warn user/admin |
+| `wafl.quota.qtree.exceeded` | notice | Qtree quota exceeded | Warn user/admin |
 | `monitor.volume.full` | alert | Volume at 100% capacity | Emergency |
 | `monitor.volume.nearlyFull` | warning | Volume approaching full (configurable %) | Proactive alert |
 
@@ -117,10 +117,11 @@ The basis for the detection event is in the [Adoption Playbook note (Japanese)](
 
 | EMS Event | Severity | Description | Detection Use Case |
 |-----------|----------|-------------|-------------------|
-| `cf.takeover.general` | alert | HA takeover occurred | Availability incident |
 | `cf.giveback.started` | notice | HA giveback started | Recovery tracking |
 | `cf.giveback.completed` | notice | HA giveback completed | Recovery confirmed |
 | `cf.hwassist.takeover` | alert | Hardware-assisted takeover | Hardware failure |
+
+HA takeover events were not in the EMS catalog of the first-generation file systems tested by the Adoption Playbook; watch failover from the Amazon FSx side. Check names with `event catalog show` before writing a filter.
 
 ### SnapMirror / Replication
 
@@ -142,10 +143,10 @@ The basis for the detection event is in the [Adoption Playbook note (Japanese)](
 
 | EMS Event | Severity | Description | Detection Use Case |
 |-----------|----------|-------------|-------------------|
-| `mgwd.login.failed` | warning | Management login failed | Brute force detection |
-| `mgwd.login.succeeded` | notice | Management login succeeded | Audit trail |
 | `secd.cifsAuth.problem` | warning | CIFS/SMB authentication failure | AD integration issues |
 | `secd.nfsAuth.problem` | warning | NFS authentication failure | Export policy issues |
+
+Management login events were not in the EMS catalog of the first-generation file systems tested by the Adoption Playbook. Check names with `event catalog show` before writing a filter.
 
 ### FPolicy
 
@@ -180,9 +181,7 @@ event filter create -filter-name critical-events
 event filter rule add -filter-name critical-events \
   -type include -message-name callhome.arw.activity.seen
 event filter rule add -filter-name critical-events \
-  -type include -message-name wafl.quota.hardlimit.exceeded
-event filter rule add -filter-name critical-events \
-  -type include -message-name cf.takeover.general
+  -type include -message-name wafl.quota.qtree.exceeded
 
 # Bind filter to destination
 event notification create \
@@ -263,7 +262,7 @@ event filter create -filter-name security-events
 event filter rule add -filter-name security-events \
   -type include -message-name arw.*
 event filter rule add -filter-name security-events \
-  -type include -message-name mgwd.login.failed
+  -type include -message-name secd.cifsAuth.problem
 event filter rule add -filter-name security-events \
   -type include -message-name fpolicy.*
 
@@ -307,7 +306,7 @@ A: Yes. ONTAP event filters allow include/exclude rules by event name pattern an
 A: ONTAP supports multiple notification destinations. You can send the same events to multiple destinations (e.g., Datadog + CloudWatch) simultaneously.
 
 **Q:** Does the Syslog VPCE path include EMS events or only CLI audit?
-A: Both. The `cluster log-forwarding` command sends management audit logs (CLI/API operations) AND EMS events as syslog messages. The facility code helps distinguish them.
+A: `cluster log-forwarding` forwards management audit logs. EMS events are sent by a syslog notification destination (`event notification destination create -syslog`), which is configured separately.
 
 ---
 

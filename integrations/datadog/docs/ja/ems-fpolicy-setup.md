@@ -137,6 +137,8 @@ aws cloudformation deploy \
 
 ## Step 2: EMS — API Gateway のデプロイと ONTAP 設定
 
+> 受け口は、ファイルシステムの優先サブネットから到達できる必要があります。API Gateway のようにインターネット上にある受け口には、そのサブネットに HTTP プロキシを置き、`event config modify -proxy-url` で指定します。
+
 ### 2.1 Webhook API Gateway のデプロイ
 
 共有テンプレートがエンドポイントと Lambda Authorizer を提供します。
@@ -178,7 +180,7 @@ EMS イベントをすべて転送するとノイズになります。セキュ�
 
 | イベント | 意味 |
 |---------|------|
-| `arw.volume.state` | アンチランサムウェアの状態変化（`attack-detected` を含む） |
+| `arw.volume.state` | ボリュームの ARP の状態変化（有効化・無効化）。検知は `callhome.arw.activity.seen` |
 | `arw.vserver.state` | SVM での ARP 有効化/無効化 |
 | `wafl.vol.full` | ボリューム満杯 — Snapshot ストームの副作用の可能性あり |
 | `mgmtgwd.rootvol.space.low` | ルートボリュームの空き容量低下 |

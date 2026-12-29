@@ -141,6 +141,8 @@ than on the audit path.
 
 ## Step 2: EMS — deploy API Gateway and configure ONTAP
 
+> The receiver must be reachable from the file system's preferred subnet. For an internet-facing endpoint such as API Gateway, place an HTTP proxy in that subnet and set it with `event config modify -proxy-url`.
+
 ### 2.1 Deploy the webhook API Gateway
 
 The shared template provides the endpoint and a Lambda Authorizer.
@@ -182,7 +184,7 @@ the anti-ransomware and availability events:
 
 | Event | Meaning |
 |-------|---------|
-| `arw.volume.state` | Anti-ransomware state change, including `attack-detected` |
+| `arw.volume.state` | ARP state change on a volume (enable / disable). Detection is `callhome.arw.activity.seen` |
 | `arw.vserver.state` | ARP enabled/disabled on an SVM |
 | `wafl.vol.full` | Volume full — can be a side effect of a snapshot storm |
 | `mgmtgwd.rootvol.space.low` | Root volume space low |

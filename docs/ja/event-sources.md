@@ -118,21 +118,22 @@ CloudWatch Logs → Subscription Filter → Firehose → Splunk/S3
 
 | カテゴリ | EMS イベント名 | 説明 | ユースケース |
 |---------|--------------|------|------------|
-| **ARP/AI** | `arw.volume.state` | ランサムウェア検知・状態変更 | セキュリティアラート |
+| **ARP/AI** | `callhome.arw.activity.seen` | ARP/AI が攻撃の可能性を検知 | セキュリティアラート |
+| **ARP/AI** | `arw.volume.state` | ボリュームの ARP の状態変化（有効化・無効化） | セキュリティアラート |
 | **ARP/AI** | `arw.vserver.state` | ARP SVM レベル状態変更 | セキュリティアラート |
-| **クォータ** | `wafl.quota.softlimit.exceeded` | ソフトクォータ閾値超過 | 容量管理 |
-| **クォータ** | `wafl.quota.hardlimit.exceeded` | ハードクォータ閾値超過 | 容量管理 |
-| **容量** | `sms.vol.full` | ボリューム容量フル | 容量管理 |
-| **容量** | `sms.vol.nearlyFull` | ボリューム容量ほぼフル (95%) | 容量管理 |
+| **クォータ** | `quota.softlimit.exceeded` | ソフトクォータ閾値超過 | 容量管理 |
+| **クォータ** | `wafl.quota.qtree.exceeded` | Qtree のクォータ超過 | 容量管理 |
+| **容量** | `monitor.volume.full` | ボリューム容量フル | 容量管理 |
+| **容量** | `monitor.volume.nearlyFull` | ボリューム容量ほぼフル (95%) | 容量管理 |
 | **パフォーマンス** | `qos.monitor.memory.maxed` | QoS メモリ上限到達 | パフォーマンス |
-| **HA** | `cf.fsm.takeoverStarted` | HA テイクオーバー開始 | 可用性 |
-| **ネットワーク** | `net.linkDown` | ネットワークリンクダウン | 可用性 |
+
+HA のテイクオーバーとネットワークリンクのイベントは、Adoption Playbook が試した第 1 世代のファイルシステムの EMS のイベント一覧にありませんでした。フェイルオーバーは Amazon FSx の側で見ます。フィルターを書く前に `event catalog show` で名前を確かめます。出典: [EMS event routes by use case（Adoption Playbook、日本語）](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/observability/notes/ems-event-routes-by-use-case.md)
 
 ### 配信経路
 
 #### パターン A: EMS Webhook → API Gateway → Lambda (推奨)
 
-ONTAP 9.10.1+ では EMS イベントを Webhook で外部に通知できます。
+受け口は、ファイルシステムの優先サブネットから到達できる必要があります。API Gateway のようにインターネット上にある受け口には、そのサブネットに HTTP プロキシを置き、`event config modify -proxy-url` で指定します。
 
 ```
 ONTAP EMS → Webhook (HTTPS) → API Gateway → Lambda → Vendor API
@@ -141,40 +142,26 @@ ONTAP EMS → Webhook (HTTPS) → API Gateway → Lambda → Vendor API
 **ONTAP CLI 設定:**
 ```bash
 # 1. Create Webhook notification destination
-event notification destination create -name aws-apigw \
-  -syslog-transport https \
-  -syslog-port 443 \
-  -url https://<api-gateway-id>.execute-api.ap-northeast-1.amazonaws.com/prod/ems
+event notification destination create -name aws-apigw -rest-api-url https://<api-gateway-id>.execute-api.ap-northeast-1.amazonaws.com/prod/ems
 
 # 2. Create event filter
 event filter create -filter-name arp-and-quota
 event filter rule add -filter-name arp-and-quota -type include \
-  -message-name arw.volume.state
+  -message-name callhome.arw.activity.seen
 event filter rule add -filter-name arp-and-quota -type include \
-  -message-name wafl.quota.*
+  -message-name quota.softlimit.exceeded
 
 # 3. Create notification
 event notification create -filter-name arp-and-quota \
   -destinations aws-apigw
 ```
 
-#### パターン B: CloudWatch → EventBridge → Lambda
+#### パターン B: Syslog → CloudWatch Logs → Lambda
 
-FSx for ONTAP は EMS イベントを CloudWatch Events として発行します。
+EMS のイベントは Amazon EventBridge には直接届きません。優先サブネットにある CloudWatch Logs の syslog 取り込み用 VPC エンドポイントへ、syslog として送ります（TCP 1514、または TLS の 6514 でエンドポイントの DNS 名を使う）。そのあと、サブスクリプションフィルターで Lambda を呼び出します。
 
 ```
-FSx for ONTAP EMS → CloudWatch Events → EventBridge Rule → Lambda → Vendor API
-```
-
-**EventBridge ルール例:**
-```json
-{
-  "source": ["aws.fsx"],
-  "detail-type": ["FSx for ONTAP EMS Event"],
-  "detail": {
-    "event-name": ["arw.volume.state", "wafl.quota.softlimit.exceeded"]
-  }
-}
+ONTAP EMS → syslog → CloudWatch Logs の syslog 用 VPC エンドポイント → ロググループ → サブスクリプションフィルター → Lambda → Vendor API
 ```
 
 参考: [AWS Docs - Monitoring FSx for ONTAP](https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/monitoring_overview.html) | [EMS alerts for ARP](https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/EMS-ARP.html)
@@ -303,7 +290,7 @@ ONTAP は Fargate タスクの ENI IP に直接接続します。
 |------------|--------------|------------|
 | コンプライアンス監査 | 監査ログ | S3 → EventBridge → Lambda |
 | ランサムウェア検知アラート | EMS (ARP/AI) | Webhook → API GW → Lambda |
-| 容量管理アラート | EMS (クォータ) | CloudWatch → EventBridge → Lambda |
+| 容量管理アラート | EMS (クォータ) | Syslog → CloudWatch Logs → Lambda |
 | イベント駆動ファイル監視 | FPolicy | TCP:9898 → ECS Fargate → SQS → EventBridge → Lambda |
 | DLP (データ漏洩防止) | FPolicy (同期) | TCP:9898 → ECS Fargate → 判定 |
 | セキュリティ SIEM 連携 | 監査ログ + EMS | 複合パターン |

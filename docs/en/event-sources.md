@@ -121,21 +121,22 @@ References: [AWS Docs - Syslog ingestion](https://docs.aws.amazon.com/AmazonClou
 
 | Category | EMS Event Name | Description | Use Case |
 |----------|---------------|-------------|----------|
-| **ARP/AI** | `arw.volume.state` | Ransomware detection/state change | Security alert |
+| **ARP/AI** | `callhome.arw.activity.seen` | ARP/AI detected possible ransomware activity | Security alert |
+| **ARP/AI** | `arw.volume.state` | ARP state change on a volume (enable / disable) | Security alert |
 | **ARP/AI** | `arw.vserver.state` | ARP SVM-level state change | Security alert |
-| **Quota** | `wafl.quota.softlimit.exceeded` | Soft quota threshold exceeded | Capacity mgmt |
-| **Quota** | `wafl.quota.hardlimit.exceeded` | Hard quota threshold exceeded | Capacity mgmt |
-| **Capacity** | `sms.vol.full` | Volume full | Capacity mgmt |
-| **Capacity** | `sms.vol.nearlyFull` | Volume nearly full (95%) | Capacity mgmt |
+| **Quota** | `quota.softlimit.exceeded` | Soft quota threshold exceeded | Capacity mgmt |
+| **Quota** | `wafl.quota.qtree.exceeded` | Qtree quota exceeded | Capacity mgmt |
+| **Capacity** | `monitor.volume.full` | Volume full | Capacity mgmt |
+| **Capacity** | `monitor.volume.nearlyFull` | Volume nearly full (95%) | Capacity mgmt |
 | **Performance** | `qos.monitor.memory.maxed` | QoS memory limit reached | Performance |
-| **HA** | `cf.fsm.takeoverStarted` | HA takeover started | Availability |
-| **Network** | `net.linkDown` | Network link down | Availability |
+
+HA takeover and network link events were not in the EMS catalog of the first-generation file systems tested by the Adoption Playbook; watch failover from the Amazon FSx side. Check names with `event catalog show` before writing a filter. Source: [EMS event routes by use case (Adoption Playbook, Japanese)](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/observability/notes/ems-event-routes-by-use-case.md)
 
 ### Delivery Paths
 
 #### Pattern A: EMS Webhook → API Gateway → Lambda (Recommended)
 
-ONTAP 9.10.1+ supports EMS event forwarding via Webhook.
+The receiver must be reachable from the file system's preferred subnet. For an internet-facing endpoint such as API Gateway, place an HTTP proxy in that subnet and set it with `event config modify -proxy-url`.
 
 ```
 ONTAP EMS → Webhook (HTTPS) → API Gateway → Lambda → Vendor API
@@ -144,40 +145,26 @@ ONTAP EMS → Webhook (HTTPS) → API Gateway → Lambda → Vendor API
 **ONTAP CLI Configuration:**
 ```bash
 # 1. Create Webhook notification destination
-event notification destination create -name aws-apigw \
-  -syslog-transport https \
-  -syslog-port 443 \
-  -url https://<api-gateway-id>.execute-api.ap-northeast-1.amazonaws.com/prod/ems
+event notification destination create -name aws-apigw -rest-api-url https://<api-gateway-id>.execute-api.ap-northeast-1.amazonaws.com/prod/ems
 
 # 2. Create event filter
 event filter create -filter-name arp-and-quota
 event filter rule add -filter-name arp-and-quota -type include \
-  -message-name arw.volume.state
+  -message-name callhome.arw.activity.seen
 event filter rule add -filter-name arp-and-quota -type include \
-  -message-name wafl.quota.*
+  -message-name quota.softlimit.exceeded
 
 # 3. Create notification
 event notification create -filter-name arp-and-quota \
   -destinations aws-apigw
 ```
 
-#### Pattern B: CloudWatch → EventBridge → Lambda
+#### Pattern B: Syslog → CloudWatch Logs → Lambda
 
-FSx for ONTAP publishes EMS events as CloudWatch Events.
+EMS events do not reach Amazon EventBridge directly. Send them as syslog to the CloudWatch Logs syslog ingestion VPC endpoint in the preferred subnet (TCP 1514, or TLS 6514 with the endpoint's DNS name), then use a subscription filter to invoke Lambda.
 
 ```
-FSx for ONTAP EMS → CloudWatch Events → EventBridge Rule → Lambda → Vendor API
-```
-
-**EventBridge Rule Example:**
-```json
-{
-  "source": ["aws.fsx"],
-  "detail-type": ["FSx for ONTAP EMS Event"],
-  "detail": {
-    "event-name": ["arw.volume.state", "wafl.quota.softlimit.exceeded"]
-  }
-}
+ONTAP EMS → syslog → CloudWatch Logs syslog VPC endpoint → log group → subscription filter → Lambda → Vendor API
 ```
 
 References: [AWS Docs - Monitoring FSx for ONTAP](https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/monitoring_overview.html) | [EMS alerts for ARP](https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/EMS-ARP.html)
@@ -305,7 +292,7 @@ References: [NetApp FPolicy API](https://library.netapp.com/ecmdocs/ECMLP2886776
 | Compliance audit (file access) | File Access Audit Logs | S3 → EventBridge → Lambda |
 | Admin activity audit | Admin Audit Logs | Syslog VPCE → CloudWatch Logs |
 | Ransomware detection alert | EMS (ARP/AI) | Webhook → API GW → Lambda |
-| Capacity management alert | EMS (Quota) | CloudWatch → EventBridge → Lambda |
+| Capacity management alert | EMS (Quota) | Syslog → CloudWatch Logs → Lambda |
 | Real-time file monitoring | FPolicy | TCP:9898 → ECS Fargate → SQS → EventBridge → Lambda |
 | DLP (Data Loss Prevention) | FPolicy (sync) | TCP:9898 → ECS Fargate → Decision |
 | Security SIEM integration | All sources | CloudWatch Logs hub → Subscription → SIEM |
