@@ -245,7 +245,7 @@ After creating quota rules, quotas must be initialized:
 |--------|------------------|-----------|--------------|---------------------|
 | **A: EMS Webhook** | Qtree quota thresholds | ◎ Real-time | Lambda → SNS → Email | Immediate quota exceeded alerts |
 | **B: CloudWatch Alarms** | Volume-level capacity | ○ 5-min interval | SNS → Email | Volume capacity monitoring |
-| **C: ONTAP EMS → CloudWatch Events** | General EMS events | ○ Minutes | EventBridge → SNS | AWS-native integration |
+| **C: ONTAP EMS → syslog → CloudWatch Logs** | General EMS events | ○ Seconds | Subscription filter → Lambda / SNS | AWS-native integration |
 | **D: Harvest + Grafana** | All metrics | ○ 60-sec interval | Grafana Alerting | Detailed dashboards |
 
 ### 4.2 Method A: EMS Webhook (Qtree Quota Notification — Recommended)
@@ -313,7 +313,7 @@ event notification destination create -name quota-webhook \
 # 2. Create quota event filter
 event filter create -filter-name quota-alerts
 event filter rule add -filter-name quota-alerts -type include \
-  -message-name wafl.quota.*
+  -message-name quota.softlimit.exceeded
 
 # 3. Create notification
 event notification create -filter-name quota-alerts \
@@ -356,11 +356,11 @@ aws cloudwatch put-metric-alarm \
 | `StorageCapacityUtilization` | Volume usage (%) | 80% warning, 90% critical |
 | `StorageUsed` | Usage (bytes) | Absolute value monitoring |
 
-### 4.4 Method C: ONTAP EMS → CloudWatch Events → EventBridge
+### 4.4 Method C: ONTAP EMS → syslog → CloudWatch Logs
 
 EMS events do not reach Amazon EventBridge directly. Send them as syslog to the CloudWatch Logs syslog ingestion VPC endpoint in the preferred subnet (TCP 1514, or TLS 6514 with the endpoint's DNS name), then use a subscription filter to invoke Lambda.
 
-> **Note**: Not all EMS events are delivered via CloudWatch Events. See [AWS documentation](https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/monitoring-cloudwatch-events.html) for supported events.
+> **Note**: The CloudWatch Logs side is described in [Syslog ingestion](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CWL_Syslog.html). The Adoption Playbook measured delivery to the log group only; the subscription filter and Lambda steps were not run there.
 
 ### 4.5 Recommended Configuration (Combined)
 
@@ -512,7 +512,7 @@ For each operation available in System Manager (via NetApp Console), this sectio
 |----------|------------|------------|------|
 | **CloudWatch Alarms** | Volume level | 5 min interval | This guide Section 4.3 |
 | **EMS Webhook → Lambda → SNS** | Qtree level (quota exceeded) | Real-time | This guide Section 4.2, [EMS Detection](ems-detection-capabilities.md) |
-| **CloudWatch Events (EventBridge)** | Select EMS events | Minutes | This guide Section 4.4 |
+| **Syslog → CloudWatch Logs** | EMS events in the filter | Seconds | This guide Section 4.4 |
 | **NetApp Harvest + Grafana** | All metrics (300+) | 60 sec | [Metrics Collection Comparison](#10-metrics-collection-tools-comparison) |
 | **OTel Collector** | Custom configuration | Configurable | [OTel Collector integration](../../integrations/otel-collector/) |
 | **Datadog / Splunk / Elastic** | Audit logs + metrics | Vendor-dependent | [Vendor Comparison — Dashboard Integration](vendor-comparison.md#dashboard-integration--how-events-appear-in-each-vendor) |

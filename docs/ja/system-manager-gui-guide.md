@@ -246,7 +246,7 @@ Qtree クォータを使用すると、フォルダ単位で容量制限を設�
 |------|---------|-------------|---------|------------|
 | **A: EMS Webhook** | Qtree クォータ閾値 | ◎ リアルタイム | Lambda → SNS → メール | クォータ超過の即時通知 |
 | **B: CloudWatch Alarms** | ボリューム全体の容量 | ○ 5分間隔 | SNS → メール | ボリューム容量の監視 |
-| **C: ONTAP EMS → CloudWatch Events** | EMS イベント全般 | ○ 数分 | EventBridge → SNS | AWS ネイティブ統合 |
+| **C: ONTAP EMS → syslog → CloudWatch Logs** | EMS イベント全般 | ○ 数秒 | サブスクリプションフィルター → Lambda / SNS | AWS ネイティブ統合 |
 | **D: Harvest + Grafana** | 全メトリクス | ○ 60秒間隔 | Grafana Alerting | 詳細ダッシュボード |
 
 ### 4.2 方法 A: EMS Webhook（Qtree クォータ通知 — 推奨）
@@ -314,7 +314,7 @@ event notification destination create -name quota-webhook \
 # 2. Create quota event filter
 event filter create -filter-name quota-alerts
 event filter rule add -filter-name quota-alerts -type include \
-  -message-name wafl.quota.*
+  -message-name quota.softlimit.exceeded
 
 # 3. Create notification
 event notification create -filter-name quota-alerts \
@@ -357,11 +357,11 @@ aws cloudwatch put-metric-alarm \
 | `StorageCapacityUtilization` | ボリューム使用率 (%) | 80% で警告、90% で緊急 |
 | `StorageUsed` | 使用量 (bytes) | 絶対値での監視 |
 
-### 4.4 方法 C: ONTAP EMS → CloudWatch Events → EventBridge
+### 4.4 方法 C: ONTAP EMS → syslog → CloudWatch Logs
 
 EMS のイベントは Amazon EventBridge には直接届きません。優先サブネットにある CloudWatch Logs の syslog 取り込み用 VPC エンドポイントへ、syslog として送ります（TCP 1514、または TLS の 6514 でエンドポイントの DNS 名を使う）。そのあと、サブスクリプションフィルターで Lambda を呼び出します。
 
-> **Note:** CloudWatch Events 経由の EMS イベント配信は、全ての EMS イベントが対象ではありません。対応イベントは [AWS ドキュメント](https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/monitoring-cloudwatch-events.html) を参照してください。
+> **Note:** CloudWatch Logs の側は [syslog 取り込み](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CWL_Syslog.html) に記載があります。Adoption Playbook が測ったのはロググループへの到達までで、サブスクリプションフィルターと Lambda の手順はそこでは実行していません。
 
 ### 4.5 推奨構成（組み合わせ）
 
@@ -513,7 +513,7 @@ System Manager（NetApp Console 経由）で行える各操作について、AWS
 |---------|---------|-------------|------|
 | **CloudWatch Alarms** | ボリュームレベル | 5分間隔 | 本ガイド Section 4.3 |
 | **EMS Webhook → Lambda → SNS** | Qtree レベル（クォータ超過） | リアルタイム | 本ガイド Section 4.2, [EMS 検知機能](ems-detection-capabilities.md) |
-| **CloudWatch Events (EventBridge)** | 一部 EMS イベント | 数分 | 本ガイド Section 4.4 |
+| **Syslog → CloudWatch Logs** | フィルターに含めた EMS イベント | 数秒 | 本ガイド Section 4.4 |
 | **NetApp Harvest + Grafana** | 全メトリクス（300+） | 60秒 | [メトリクス収集比較](#10-メトリクス収集ツールの比較) |
 | **OTel Collector** | カスタム設定 | 設定次第 | [OTel Collector 統合](../../integrations/otel-collector/) |
 | **Datadog / Splunk / Elastic** | 監査ログ＋メトリクス | ベンダー依存 | [ベンダー比較 — ダッシュボード統合](vendor-comparison.md#ダッシュボード統合--各ベンダーでのイベント表示) |
