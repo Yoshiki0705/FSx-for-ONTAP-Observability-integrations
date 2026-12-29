@@ -34,7 +34,7 @@ ONTAP EMS event → HTTPS POST (即時)
 | 信頼性 | 再送を前提にしない。受け口が HTTP 500 を返したとき、10 分間の観測で再送はなかった（Adoption Playbook の測定、1 回） |
 | 設定 | `event notification destination create -rest-api-url <url>` |
 
-> **到達範囲**: EMS の通知は、ファイルシステムの優先サブネットにある受け口にだけ到達しました。インターネット上の受け口（API Gateway など）へは、同じサブネットに HTTP プロキシを置き、`event config modify -proxy-url` に指定します。測定の条件は [Adoption Playbook のノート（日本語）](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/observability/notes/ems-notifications-stay-in-the-preferred-subnet.md) にあります。
+> **到達範囲**: EMS の通知は、ファイルシステムの優先サブネットにある受け口にだけ到達しました。インターネット上の受け口（API Gateway など）へは、同じサブネットに HTTP プロキシを置き、`event config modify -proxy-url` に指定します。Multi-AZ のファイルシステムでは、その時点で稼働しているファイルサーバーのサブネットにだけ到達し、フェイルオーバー後はスタンバイ側のサブネットの受け口にだけ到達しました。受け口（とプロキシ）を両方のサブネットに置き、`-proxy-url` とメールサーバーの設定はフェイルオーバーとフェイルバックのたびに切り替えます。測定の条件は [Adoption Playbook のノート（日本語）](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/observability/notes/ems-notifications-stay-in-the-preferred-subnet.md) にあります。
 
 **適用**: 即時対応が必要な重大アラート（ARP、HA フェイルオーバー、容量クリティカル）。
 

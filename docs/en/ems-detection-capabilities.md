@@ -34,7 +34,7 @@ ONTAP EMS event → HTTPS POST (immediate)
 | Reliability | Do not assume retries. When the receiver returned HTTP 500, no retry was seen in 10 minutes of observation (Adoption Playbook measurement, one run) |
 | Configuration | `event notification destination create -rest-api-url <url>` |
 
-> **Reach**: EMS notifications reached only receivers in the file system's preferred subnet. To reach a receiver on the internet (such as API Gateway), place an HTTP proxy in the same subnet and specify it with `event config modify -proxy-url`. The measurement conditions are in the [Adoption Playbook note (Japanese)](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/observability/notes/ems-notifications-stay-in-the-preferred-subnet.md).
+> **Reach**: EMS notifications reached only receivers in the file system's preferred subnet. To reach a receiver on the internet (such as API Gateway), place an HTTP proxy in the same subnet and specify it with `event config modify -proxy-url`. On a Multi-AZ file system, notifications reached only the subnet of the file server that was active at the time, so after a failover only receivers in the standby subnet were reached. Place a receiver (and a proxy) in each subnet, and switch `-proxy-url` and the mail server on failover and failback. The measurement conditions are in the [Adoption Playbook note (Japanese)](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/observability/notes/ems-notifications-stay-in-the-preferred-subnet.md).
 
 **Best for**: Critical alerts requiring immediate action (ARP, HA failover, capacity critical).
 
