@@ -85,7 +85,7 @@ EventBridge Scheduler (5 分) → Lambda
 | `arw.volume.state` | notice | ボリュームの ARP の有効化・無効化 | 設定ドリフト検知 |
 | `arw.new.file.extn.seen` | notice | 新しい拡張子を観測（既定で無効。`event-log modify` で有効化） | 調査の補助 |
 | `arw.snapshot.created` | notice | ARP が Snapshot を作成（既定で無効。`event-log modify` で有効化） | 調査の補助 |
-| `arw.vserver.state` | notice | ARP モード変更（学習/アクティブ/無効） | 設定ドリフト検知 |
+| `arw.vserver.state` | notice | SVM の ARP の状態変化 | 設定ドリフト検知 |
 
 検知のイベントの根拠は [Adoption Playbook のノート（日本語）](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-protection/notes/arp-detection-is-notified-by-callhome-arw-activity-seen.md) にあります。
 
@@ -98,7 +98,7 @@ EventBridge Scheduler (5 分) → Lambda
 
 #### `callhome.arw.activity.seen` 発生時の自動アクション
 
-1. ONTAP が `Anti_ransomware_backup` スナップショットを自動作成
+1. ONTAP が `Anti_ransomware_attack_backup` スナップショットを自動作成
 2. EMS イベント発火 → Webhook が Observability プラットフォームに配信
 3. (本プロジェクト) 自動応答 Lambda がユーザー/IP をブロック可能
 
@@ -108,8 +108,8 @@ EventBridge Scheduler (5 分) → Lambda
 |-------------|--------|------|----------------|
 | `wafl.vol.autoSize.done` | notice | ボリューム自動リサイズ完了 | 容量トレンド分析 |
 | `wafl.vol.autoSize.fail` | error | ボリューム自動リサイズ失敗 | 緊急: 容量枯渇迫る |
-| `wafl.quota.softlimit.exceeded` | warning | Qtree/ユーザーのクォータソフトリミット超過 | ユーザー/管理者に警告 |
-| `wafl.quota.hardlimit.exceeded` | error | Qtree/ユーザーのクォータハードリミット超過（書込み拒否） | 重大: 本番影響 |
+| `quota.softlimit.exceeded` | notice | Qtree/ユーザーのクォータソフトリミット超過 | ユーザー/管理者に警告 |
+| `wafl.quota.qtree.exceeded` | notice | Qtree のクォータ超過 | ユーザー/管理者に警告 |
 | `monitor.volume.full` | alert | ボリューム容量 100% | 緊急対応 |
 | `monitor.volume.nearlyFull` | warning | ボリューム容量が満杯に近づいている（%設定可能） | プロアクティブアラート |
 
@@ -117,10 +117,11 @@ EventBridge Scheduler (5 分) → Lambda
 
 | EMS イベント | 重大度 | 説明 | 検知ユースケース |
 |-------------|--------|------|----------------|
-| `cf.takeover.general` | alert | HA テイクオーバー発生 | 可用性インシデント |
 | `cf.giveback.started` | notice | HA ギブバック開始 | 復旧追跡 |
 | `cf.giveback.completed` | notice | HA ギブバック完了 | 復旧確認 |
 | `cf.hwassist.takeover` | alert | ハードウェアアシストテイクオーバー | ハードウェア障害 |
+
+HA のテイクオーバーのイベントは、Adoption Playbook が試した第 1 世代のファイルシステムの EMS のイベント一覧にありませんでした。フェイルオーバーは Amazon FSx の側で見ます。フィルターを書く前に `event catalog show` で名前を確かめます。
 
 ### SnapMirror / レプリケーション
 
@@ -142,10 +143,10 @@ EventBridge Scheduler (5 分) → Lambda
 
 | EMS イベント | 重大度 | 説明 | 検知ユースケース |
 |-------------|--------|------|----------------|
-| `mgwd.login.failed` | warning | 管理ログイン失敗 | ブルートフォース検知 |
-| `mgwd.login.succeeded` | notice | 管理ログイン成功 | 監査証跡 |
 | `secd.cifsAuth.problem` | warning | CIFS/SMB 認証失敗 | AD 連携問題 |
 | `secd.nfsAuth.problem` | warning | NFS 認証失敗 | エクスポートポリシー問題 |
+
+管理ログインのイベントは、Adoption Playbook が試した第 1 世代のファイルシステムの EMS のイベント一覧にありませんでした。フィルターを書く前に `event catalog show` で名前を確かめます。
 
 ### FPolicy
 
@@ -180,9 +181,7 @@ event filter create -filter-name critical-events
 event filter rule add -filter-name critical-events \
   -type include -message-name callhome.arw.activity.seen
 event filter rule add -filter-name critical-events \
-  -type include -message-name wafl.quota.hardlimit.exceeded
-event filter rule add -filter-name critical-events \
-  -type include -message-name cf.takeover.general
+  -type include -message-name wafl.quota.qtree.exceeded
 
 # Bind filter to destination
 event notification create \
@@ -263,7 +262,7 @@ event filter create -filter-name security-events
 event filter rule add -filter-name security-events \
   -type include -message-name arw.*
 event filter rule add -filter-name security-events \
-  -type include -message-name mgwd.login.failed
+  -type include -message-name secd.cifsAuth.problem
 event filter rule add -filter-name security-events \
   -type include -message-name fpolicy.*
 
@@ -307,7 +306,7 @@ A: はい。ONTAP のイベントフィルターにより、イベント名パ�
 A: ONTAP は複数の通知宛先をサポートします。同じイベントを複数の宛先（例: Datadog + CloudWatch）に同時に送信できます。
 
 **Q:** Syslog VPCE パスには EMS イベントも含まれますか？CLI 監査だけですか？
-A: 両方含まれます。`cluster log-forwarding` コマンドは管理監査ログ（CLI/API 操作）と EMS イベントの両方を syslog メッセージとして送信します。ファシリティコードでの区別が可能です。
+A: `cluster log-forwarding` が転送するのは管理監査ログです。EMS のイベントは、別に作る syslog の通知先（`event notification destination create -syslog`）で送ります。
 
 ---
 

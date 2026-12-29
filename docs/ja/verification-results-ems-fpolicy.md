@@ -2,6 +2,8 @@
 
 🌐 **日本語**（このページ） | [English](../en/verification-results-ems-fpolicy.md)
 
+> **EMS のペイロードについて**: この文書の EMS のテストケースは、curl または Lambda の invoke でサンプルのペイロードを受け口へ送りました。確認したのは受け口の側で、ONTAP が生成したイベントではありません。ペイロードの項目（`arw.volume.state` と `attack-detected`、JSON）は、ONTAP が実際に送る内容と異なります。検知は `callhome.arw.activity.seen` で、Adoption Playbook が観測した REST API 通知の本文は XML でした。
+
 ## 検証情報
 
 | 項目 | 値 |

@@ -255,8 +255,8 @@ ONTAP は Qtree クォータの閾値超過時に以下の EMS イベントを�
 
 | EMS イベント | トリガー条件 | 重要度 |
 |------------|------------|--------|
-| `wafl.quota.softlimit.exceeded` | ソフトリミット超過 | warning |
-| `wafl.quota.hardlimit.exceeded` | ハードリミット超過 | error |
+| `quota.softlimit.exceeded` | ソフトリミット超過 | notice |
+| `wafl.quota.qtree.exceeded` | Qtree のクォータ超過 | notice |
 
 #### アーキテクチャ
 
@@ -359,29 +359,7 @@ aws cloudwatch put-metric-alarm \
 
 ### 4.4 方法 C: ONTAP EMS → CloudWatch Events → EventBridge
 
-FSx for ONTAP は一部の EMS イベントを CloudWatch Events として自動発行します。
-
-```json
-{
-  "source": ["aws.fsx"],
-  "detail-type": ["FSx for ONTAP EMS Event"],
-  "detail": {
-    "event-name": ["wafl.quota.softlimit.exceeded"]
-  }
-}
-```
-
-```bash
-# Create EventBridge rule
-aws events put-rule \
-  --name "FSx-ONTAP-Quota-Alert" \
-  --event-pattern '{"source":["aws.fsx"],"detail-type":["FSx for ONTAP EMS Event"],"detail":{"event-name":["wafl.quota.softlimit.exceeded","wafl.quota.hardlimit.exceeded"]}}'
-
-# Add SNS target
-aws events put-targets \
-  --rule "FSx-ONTAP-Quota-Alert" \
-  --targets "Id"="1","Arn"="arn:aws:sns:ap-northeast-1:123456789012:fsxn-quota-alerts"
-```
+EMS のイベントは Amazon EventBridge には直接届きません。優先サブネットにある CloudWatch Logs の syslog 取り込み用 VPC エンドポイントへ、syslog として送ります（TCP 1514、または TLS の 6514 でエンドポイントの DNS 名を使う）。そのあと、サブスクリプションフィルターで Lambda を呼び出します。
 
 > **Note:** CloudWatch Events 経由の EMS イベント配信は、全ての EMS イベントが対象ではありません。対応イベントは [AWS ドキュメント](https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/monitoring-cloudwatch-events.html) を参照してください。
 

@@ -254,8 +254,8 @@ ONTAP automatically issues EMS events when Qtree quota thresholds are exceeded:
 
 | EMS Event | Trigger Condition | Severity |
 |-----------|-------------------|----------|
-| `wafl.quota.softlimit.exceeded` | Soft limit exceeded | warning |
-| `wafl.quota.hardlimit.exceeded` | Hard limit exceeded | error |
+| `quota.softlimit.exceeded` | Soft limit exceeded | notice |
+| `wafl.quota.qtree.exceeded` | Qtree quota exceeded | notice |
 
 #### Architecture
 
@@ -358,29 +358,7 @@ aws cloudwatch put-metric-alarm \
 
 ### 4.4 Method C: ONTAP EMS → CloudWatch Events → EventBridge
 
-FSx for ONTAP automatically publishes some EMS events as CloudWatch Events.
-
-```json
-{
-  "source": ["aws.fsx"],
-  "detail-type": ["FSx for ONTAP EMS Event"],
-  "detail": {
-    "event-name": ["wafl.quota.softlimit.exceeded"]
-  }
-}
-```
-
-```bash
-# Create EventBridge rule
-aws events put-rule \
-  --name "FSx-ONTAP-Quota-Alert" \
-  --event-pattern '{"source":["aws.fsx"],"detail-type":["FSx for ONTAP EMS Event"],"detail":{"event-name":["wafl.quota.softlimit.exceeded","wafl.quota.hardlimit.exceeded"]}}'
-
-# Add SNS target
-aws events put-targets \
-  --rule "FSx-ONTAP-Quota-Alert" \
-  --targets "Id"="1","Arn"="arn:aws:sns:ap-northeast-1:123456789012:fsxn-quota-alerts"
-```
+EMS events do not reach Amazon EventBridge directly. Send them as syslog to the CloudWatch Logs syslog ingestion VPC endpoint in the preferred subnet (TCP 1514, or TLS 6514 with the endpoint's DNS name), then use a subscription filter to invoke Lambda.
 
 > **Note**: Not all EMS events are delivered via CloudWatch Events. See [AWS documentation](https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/monitoring-cloudwatch-events.html) for supported events.
 
