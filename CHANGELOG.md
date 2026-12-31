@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+### Security
+- npm dev toolchain: `package.json` `overrides` raise `cross-spawn` to 7.1.2, `minimatch` to 11.0.31 and `glob` to 15.0.20 for jest, eslint and `test-exclude`, and `npm audit fix` raises `js-yaml` to 3.15.3 and `semver` to 6.3.2 / 7.8.6. `npm audit` reports 0 vulnerabilities (28 before: 1 critical, 1 high, 26 moderate). All affected packages are devDependencies. `glob` 15 needs Node 20 or later, which CI already uses. The Pillow advisory (GHSA-rr9w-vmjp-9cg9) has no patched release and concerns `ImageMath`, which the repository does not call.
 
 ### Added
 - Facts from the Cyber Resilience Patterns recovery and forensics measurements (one test file system, first generation SINGLE_AZ_1, 128 MBps, ap-northeast-1, ONTAP 9.19.1P4; sample runs, not production estimates), with links to the measurement records: `docs/{en,ja}/verified-recovery-point-guide.md` states that `fsxadmin` purged recovery-queue entries through ONTAP REST `POST /api/private/cli/volume/recovery-queue/purge` (2026-11-18 to 2026-12-06), so the higher privilege tier is an ONTAP administrator action and not an FSx IAM permission. `docs/{en,ja}/cyber-resilience-capability-map.md` records that the `shared/templates/aws-backup-events.yaml` template was deployed and checked once (179 CloudWatch Logs events exported; the failure-event counts matched the metric-filter and `AWS/Backup` metric values).
