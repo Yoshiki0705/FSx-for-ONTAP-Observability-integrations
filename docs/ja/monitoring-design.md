@@ -218,7 +218,7 @@ SSD 容量のアラームを受けて動かす方法は 3 つあります。AWS 
 >
 > 第 1 世代のファイルシステムでは SSD の拡張を取り消せず、SSD・IOPS・スループットのどの変更でも 6 時間のクールダウンが始まります（[storage-capacity-and-IOPS](https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/storage-capacity-and-IOPS.html)、`文書化済み`）。実際の拡張の前に、通知だけの実行か IAM で拒否する対照実行で自動化を確かめてください。
 
-AWS DevOps Agent（読み取り専用の Agent Space）に FSx for ONTAP のアラームの抜けや異常状態をレビューさせた 1 回の観測と、回答を API の事実と突き合わせる手順は、ハブの[AWS DevOps Agent による読み取り専用レビュー](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/observability/notes/devops-agent-reviews-fsx-for-ontap-read-only.md)にあります（再現は未確認）。
+AWS Ops Agent（旧称 AWS DevOps Agent。読み取り専用の Agent Space）に FSx for ONTAP のアラームの抜けや異常状態をレビューさせた 1 回の観測と、回答を API の事実と突き合わせる手順は、ハブの[AWS Ops Agent による読み取り専用レビュー](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/observability/notes/devops-agent-reviews-fsx-for-ontap-read-only.md)にあります（再現は未確認）。
 
 ## NetApp 公開リファレンス
 
