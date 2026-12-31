@@ -1,4 +1,4 @@
-# Mackerel Integration (Logs, Open Beta)
+# Mackerel Integration (Logs)
 
 🌐 [日本語](#概要) | [English](#overview)
 
@@ -6,10 +6,10 @@
 
 ## 概要
 
-FSx for ONTAP 監査ログを [Mackerel](https://mackerel.io/ja/) のログ機能（2026年7月16日にオープンβとして公開）に OpenTelemetry (OTLP) 経由でサーバーレス配信するパターンです。
+FSx for ONTAP 監査ログを [Mackerel](https://mackerel.io/ja/) のログ機能（2026年7月16日にオープンβとして公開、2026年11月1日に正式リリース）に OpenTelemetry (OTLP) 経由でサーバーレス配信するパターンです。
 
-> **ステータス: E2E 検証済み（両配信経路、2026年7月18日）**
-> Collector 経由の経路、Lambda から Mackerel へ直接送信する経路のどちらも、実際の Mackerel オーガニゼーション（Free プラン）に対して E2E 送信を確認済みです。Collector 経由では OTel Collector のデフォルト送信形式（Protobuf）がそのまま使えるため変更不要でしたが、Lambda 直接送信では当初 OTLP/JSON のみに対応していたため `{"code":400,"message":"json is not supported yet"}` エラーで失敗することが判明しました（Mackerel の OTLP エンドポイントは JSON 未対応、Protobuf のみ受理）。この問題に対応するため、外部依存を追加しない自作の軽量 OTLP/Protobuf エンコーダー（`otlp_protobuf.py`）と、新しい `OTLP_CONTENT_TYPE=protobuf` オプションを追加しました。修正後、`handler.py` の実際の関数（`build_otlp_payload`・`_send_otlp_payload`）を直接呼び出し、Mackerel のログ検索 API（`findLogs` GraphQL クエリ）で実データ（`SVMName`・`UserName`・`ClientIP`・`Operation`・`Result` 等の全属性）が届いていることを確認しました。本ディレクトリ（`integrations/mackerel/`）自体には独立した `lambda/`・`template.yaml` はありません（Mackerel 専用の新規スタックではなく既存 `otel-collector/template.yaml` のパラメータ指定で対応する方針のため）。ただし、Mackerel のログ機能自体がβ版である点（データ保持の保証なし等）は変わらないため、他の9ベンダーとは異なる注意点が残ります。詳細は[実装ステータス](#実装ステータス)を参照してください。
+> **ステータス: E2E 検証済み（両配信経路、2026年7月18日、オープンβ期間中。正式リリース後は再実行していません）**
+> Collector 経由の経路、Lambda から Mackerel へ直接送信する経路のどちらも、実際の Mackerel オーガニゼーション（Free プラン）に対して E2E 送信を確認済みです。Collector 経由では OTel Collector のデフォルト送信形式（Protobuf）がそのまま使えるため変更不要でしたが、Lambda 直接送信では当初 OTLP/JSON のみに対応していたため `{"code":400,"message":"json is not supported yet"}` エラーで失敗することが判明しました（Mackerel の OTLP エンドポイントは JSON 未対応、Protobuf のみ受理）。この問題に対応するため、外部依存を追加しない自作の軽量 OTLP/Protobuf エンコーダー（`otlp_protobuf.py`）と、新しい `OTLP_CONTENT_TYPE=protobuf` オプションを追加しました。修正後、`handler.py` の実際の関数（`build_otlp_payload`・`_send_otlp_payload`）を直接呼び出し、Mackerel のログ検索 API（`findLogs` GraphQL クエリ）で実データ（`SVMName`・`UserName`・`ClientIP`・`Operation`・`Result` 等の全属性）が届いていることを確認しました。本ディレクトリ（`integrations/mackerel/`）自体には独立した `lambda/`・`template.yaml` はありません（Mackerel 専用の新規スタックではなく既存 `otel-collector/template.yaml` のパラメータ指定で対応する方針のため）。ただし、検証はオープンβ期間中に行ったもので、正式リリース（2026年11月1日）後は再実行していません。正式リリースの告知にはデータ保持の保証や SLA の記載がなく、他の9ベンダーとは異なる注意点が残ります。詳細は[実装ステータス](#実装ステータス)を参照してください。
 
 ### 配信方式
 
@@ -49,20 +49,20 @@ FSx for ONTAP → S3 Access Point → EventBridge Scheduler → Lambda (OTLP変�
 
 ### コストに関する補足
 
-- **Mackerel 側のコスト**: β期間中のログ取り込み自体は無料。正式版（2026年秋予定）以降はインジェスト量に応じた課金（70円/GB、税抜。1.1GB取り込みなら140円、切り上げ計算）に切り替わる。スタンダードプランはログ専用の無料枠がなく、月額最低利用料金（2,180円、税込）の対象。フリープランは月間1GBまで、保存期間30日は正式版でも変わらない
+- **Mackerel 側のコスト**: 2026年11月1日の正式リリース以降、スタンダードプランはインジェスト量に応じた課金（70円/GB、税抜。1.1GB取り込みなら140円、GB単位で切り上げ）。ログ専用の無料枠はなく、月額最低利用料金（2,180円、税込）の対象。フリープランは月間1GBまで、新規オーガニゼーションは2週間・1TBまでのトライアル。保存期間は30日間で、β期間から変わらない（出典: [正式リリースの告知](https://mackerel.io/ja/blog/entry/announcement/log-ga-release)）
 - **AWS 側の固定コスト**: 本統合が新たに作成するリソース（Lambda × 3、S3 Access Point、EventBridge ルール、API Gateway、SQS DLQ、CloudWatch アラーム × 3）は、実行頻度が低ければ月額でごく小さい従量課金のみ（既存の [otel-collector 統合のコスト前提](../otel-collector/README.md) と同様、EC2 常時起動が不要な構成）
 - **Collector 実行コスト（Collector経由の場合のみ）**: ローカル Docker は無料、ECS Fargate で常設運用する場合は別途 AWS インフラコストが発生（本統合ではまだ具体的な見積もりを行っていません — 直接送信経路を使えばこのコストは発生しません）
-- **コスト最適化のヒント**: β版検証のみが目的であれば、Collector を立てずに直接送信経路（Step 5、`OtlpContentType=protobuf`）を使うことで ECS Fargate 等のコストを完全に回避できます
+- **コスト最適化のヒント**: 検証のみが目的であれば、Collector を立てずに直接送信経路（Step 5、`OtlpContentType=protobuf`）を使うことで ECS Fargate 等のコストを完全に回避できます
 
-### β版の重要な制約（Mackerel 公式情報、2026年7月16日時点）
+### 本番利用前に確認すべき事項（Mackerel 公式の正式リリース告知、2026年10月30日発表）
 
-- **無料**: β期間中は課金なし。正式リリース後に遡って課金されることもない
-- **データ保持の保証なし**: 「β版という位置づけのため、お預かりしているログデータの保持を保証することはできません」（Mackerel公式）
-- **臨時メンテナンスの可能性**: 機能改善・不具合修正のため予告なくメンテナンスが入る場合がある
-- **保存期間**: 正式版で30日間を予定。β版も同条件
-- **正式リリースは2026年秋頃を予定**（Mackerel公式発表、2026年7月16日時点）。料金体系（インジェスト量課金、70円/GB税抜）は既に公表済み（下記「参考資料」の公式ブログを参照）
+- **料金**: 2026年11月1日以降に取り込むログから、スタンダードプランで 70円/GB（税抜）。β期間中のログに遡って課金される記載は、告知にありません
+- **データ保持の保証**: 告知に保証や SLA の記載はありません。Mackerel の利用規約は未確認です
+- **サポート**: 正式リリースから、公式サポートの対象
+- **保存期間**: 30日間（β期間から変わらない）
+- **設定変更**: 継続利用に設定変更は不要と告知にあります。OTLP のエンドポイント、認証ヘッダー、ペイロード形式の変更の有無は告知に記載がなく、確認していません
 
-> **重要**: 本統合を本番のセキュリティ監視・コンプライアンス用途（ランサムウェア検知アラート等）に使う場合、上記の「データ保持の保証なし」という制約を必ず利用者に周知してください。他の9ベンダー統合とは異なり、Mackerel ログ機能は本稼働の SLA を現時点で提供していません。
+> **重要**: 本統合を本番のセキュリティ監視・コンプライアンス用途（ランサムウェア検知アラート等）に使う場合、上記の「データ保持の保証や SLA の記載がない」点を必ず利用者に周知してください。他の9ベンダー統合とは異なり、Mackerel のログ機能について、利用規約で保持の約束を確認できていません。
 
 ### 実装ステータス
 
@@ -74,7 +74,7 @@ FSx for ONTAP → S3 Access Point → EventBridge Scheduler → Lambda (OTLP変�
 - [x] Lambda 直接送信経路の OTLP/Protobuf 対応（`OTLP_CONTENT_TYPE=protobuf` オプションを追加。詳細は下記「Lambda 直接送信経路の修正（OTLP/Protobuf 対応）」を参照）
 - [x] 単体テスト（3つの Lambda ハンドラー全体で、`AUTH_MODE=header` 認証関連4件×3ハンドラー、`OTLP_CONTENT_TYPE=protobuf` エンコード関連3件×3ハンドラー、加えて専用の `test_otlp_protobuf.py` に11件、合計32件を追加。cfn-lint・gitleaks も実行しクリーン、OTel Collector 統合のテストスイート全体で110件パス）
 - [x] ローカル Docker Compose・Lambda 直接送信、両経路の実 E2E 検証（2026年7月18日、Free プランの Mackerel オーガニゼーションで実施。Collector 経由では FSx 監査ログのサンプルペイロード4件を送信し、Mackerel の `findLogs` GraphQL クエリで全属性を保持したまま取り込まれていることを確認。Lambda 直接送信は当初 OTLP/JSON のみでMackerelに拒否されたため、`OTLP_CONTENT_TYPE=protobuf` を追加した上で `handler.py` の実関数を直接呼び出して再検証し、成功を確認。検証時に踏んだ落とし穴は下記「検証時の注意点」を参照）
-- [ ] `docs/ja/vendor-comparison.md` / `docs/en/vendor-comparison.md` への正式掲載（β版の制約が残るため、βとして明記のうえ「Emerging/Beta Vendors」節に掲載。GA後に正式掲載を検討）
+- [ ] `docs/ja/vendor-comparison.md` / `docs/en/vendor-comparison.md` への正式掲載（現在は「Emerging/Beta Vendors」節に掲載。主要表への移動は、Mackerel の利用規約でデータ保持の約束を確認し、正式リリース後の経路を再実行してから判断）
 
 **このリポジトリでの位置づけ**: 既存の [OTel Collector 統合](../otel-collector/) に2つの配信経路を用意しました。(1) Collector 経由（`otlphttp/mackerel` exporter、Lambda 側は完全に変更不要）— 手順は [セットアップガイド Step 1〜4](docs/ja/setup-guide.md)、(2) Lambda から Mackerel の OTLP エンドポイントへ直接送信（Collector を経由しない場合。この経路では `Mackerel-Api-Key` という独自ヘッダーが必要なため、既存の `bearer`/`basic` だけでは対応できず、汎用の `AUTH_MODE=header` オプションを追加しました）— 手順は [セットアップガイド](docs/ja/setup-guide.md)の Step 5。どちらの経路でも Mackerel 固有のコード分岐は存在しません。両経路とも実際の API キーでの E2E 送信を確認済みです。
 
@@ -104,7 +104,7 @@ E2E 検証中に踏んだ3つの落とし穴を記録しておきます（同じ
 
 - **モニタリング**: `otel-collector/template.yaml` がデプロイする3つの CloudWatch アラーム（`<stack-name>-audit-errors`・`<stack-name>-ems-errors`・`<stack-name>-fpolicy-errors`）と共有 DLQ（`<stack-name>-dlq`）を監視してください。DLQ にメッセージが溜まる場合は OTLP 配信の継続的な失敗を意味します。
 - **設定変更**: Mackerel の APIキーをローテーションする場合、Secrets Manager 上のシークレット値を直接更新するだけで済みます（`ApiKeySecretArn` 自体を変更しない限り、スタックの再デプロイは不要）。エンドポイントや認証方式を変更する場合は、`--parameter-overrides` を指定して再デプロイしてください（Lambda コードの変更は不要）。
-- **β版の継続的な注意**: Mackerel のログ機能が正式版に移行した際は、保存期間の SLA・料金体系を確認し、本統合のβ版制約に関する記述（本README・セットアップガイド）を見直してください。
+- **正式リリース後の再確認**: 2026年11月1日の正式リリース後は、両経路を再実行していません。本番で頼る前に再実行し、日付・プラン・結果を記録してください。保存期間の SLA は Mackerel の利用規約で確認してください。
 
 ### ロールバックとクリーンアップ
 
@@ -126,7 +126,8 @@ rm -f ../otel-collector/.env.mackerel   # 実APIキーを含むファイルを�
 
 ### 参考資料
 
-- [Mackerel のログ機能をオープンβ版として公開しました！（公式ブログ）](https://mackerel.io/ja/blog/entry/announcement/log-beta-release)
+- [Mackerelのログ機能を正式リリースします（公式ブログ、2026年10月30日）](https://mackerel.io/ja/blog/entry/announcement/log-ga-release)
+- [Mackerel のログ機能をオープンβ版として公開しました！（公式ブログ、2026年7月16日）](https://mackerel.io/ja/blog/entry/announcement/log-beta-release)
 - [Mackerel にログを送信する（公式ヘルプ）](https://mackerel.io/ja/docs/entry/log/sending)
 - [RailsのログをMackerelに送る3つの方法（公式ブログ、OTelログブリッジがない言語向けパターン）](https://mackerel.io/ja/blog/entry/tech/sending-logs-from-rails)
 
@@ -134,10 +135,10 @@ rm -f ../otel-collector/.env.mackerel   # 実APIキーを含むファイルを�
 
 ## Overview
 
-Serverless delivery of FSx for ONTAP audit logs to [Mackerel](https://en.mackerel.io/)'s log feature (opened as public beta on July 16, 2026) via OpenTelemetry (OTLP).
+Serverless delivery of FSx for ONTAP audit logs to [Mackerel](https://en.mackerel.io/)'s log feature (open beta from July 16, 2026; GA on November 1, 2026) via OpenTelemetry (OTLP).
 
 > **Status: E2E verified, both delivery paths (2026-07-18)**
-> Both the Collector-mediated path and the Lambda direct-send path have been confirmed end-to-end against a real Mackerel organization (Free plan). The Collector-mediated path worked as-is, since the OTel Collector's exporter already defaults to Protobuf. The direct-send path initially failed with `{"code":400,"message":"json is not supported yet"}`, because it only supported OTLP/JSON and Mackerel's OTLP endpoint rejects JSON outright (Protobuf only). To fix this, a dependency-free, hand-rolled OTLP/Protobuf encoder (`otlp_protobuf.py`) and a new `OTLP_CONTENT_TYPE=protobuf` option were added. After the fix, calling `handler.py`'s actual `build_otlp_payload`/`_send_otlp_payload` functions directly confirmed delivery via Mackerel's log search API (the `findLogs` GraphQL query), with all attributes intact (`SVMName`, `UserName`, `ClientIP`, `Operation`, `Result`, etc.). This directory (`integrations/mackerel/`) itself has no standalone `lambda/` or `template.yaml` — by design, this uses the existing `otel-collector/template.yaml`'s parameters rather than a separate Mackerel-specific stack. Mackerel's log feature itself remains a beta (no data retention guarantee, etc.), which is the main way this differs from the other 9 vendors. See [Implementation Status](#implementation-status) below.
+> Both the Collector-mediated path and the Lambda direct-send path have been confirmed end-to-end against a real Mackerel organization (Free plan). The Collector-mediated path worked as-is, since the OTel Collector's exporter already defaults to Protobuf. The direct-send path initially failed with `{"code":400,"message":"json is not supported yet"}`, because it only supported OTLP/JSON and Mackerel's OTLP endpoint rejects JSON outright (Protobuf only). To fix this, a dependency-free, hand-rolled OTLP/Protobuf encoder (`otlp_protobuf.py`) and a new `OTLP_CONTENT_TYPE=protobuf` option were added. After the fix, calling `handler.py`'s actual `build_otlp_payload`/`_send_otlp_payload` functions directly confirmed delivery via Mackerel's log search API (the `findLogs` GraphQL query), with all attributes intact (`SVMName`, `UserName`, `ClientIP`, `Operation`, `Result`, etc.). This directory (`integrations/mackerel/`) itself has no standalone `lambda/` or `template.yaml` — by design, this uses the existing `otel-collector/template.yaml`'s parameters rather than a separate Mackerel-specific stack. The checks were made during the open beta and have not been re-run since GA on 2026-11-01. The GA announcement states no data-retention guarantee or SLA, which is the main way this differs from the other 9 vendors. See [Implementation Status](#implementation-status) below.
 
 ### Delivery Method
 
@@ -177,20 +178,20 @@ Checklist of resource IDs/values to gather before starting:
 
 ### Cost Considerations
 
-- **Mackerel-side cost**: log ingestion itself is free during the beta period. From GA (planned for fall 2026) onward, pricing switches to ingest-volume billing (¥70/GB, excl. tax; e.g. 1.1GB rounds up to ¥140). The Standard plan has no free tier specifically for logs and is subject to a monthly minimum charge (¥2,180, incl. tax) if log ingestion alone doesn't reach that amount. The Free plan allows up to 1GB/month; the 30-day retention window is unchanged at GA.
+- **Mackerel-side cost**: since GA on 2026-11-01, the Standard plan bills log ingestion per volume (¥70/GB, excl. tax, rounded up per GB; e.g. 1.1GB is ¥140). There is no log free allowance, and the minimum monthly charge (¥2,180, incl. tax) applies. The Free plan allows up to 1GB/month, and a new organization has a 2-week trial of up to 1TB. Retention is 30 days, unchanged from the beta (source: [GA announcement](https://mackerel.io/ja/blog/entry/announcement/log-ga-release), JA).
 - **AWS fixed cost**: the resources this integration adds (3 Lambda functions, an S3 Access Point, EventBridge rules, an API Gateway, an SQS DLQ, 3 CloudWatch alarms) incur only small usage-based charges at low invocation volume — same cost profile as the rest of the [otel-collector integration](../otel-collector/README.md) (no always-on EC2 required).
 - **Collector runtime cost (Collector-mediated path only)**: running locally in Docker is free; running the Collector persistently on ECS Fargate incurs its own AWS infrastructure cost, not yet estimated for this specific integration.
-- **Cost optimization tip**: if you only need to validate the beta feature, skip standing up a Collector entirely and use the direct-send path (Step 5, `OtlpContentType=protobuf`) instead — this avoids ECS Fargate costs altogether.
+- **Cost optimization tip**: if you only need to validate the feature, skip standing up a Collector entirely and use the direct-send path (Step 5, `OtlpContentType=protobuf`) instead — this avoids ECS Fargate costs altogether.
 
-### Critical Beta Constraints (per Mackerel's official announcement, as of 2026-07-16)
+### What to Confirm Before Production Use (per Mackerel's GA announcement of 2026-10-30)
 
-- **Free**: No charges during the beta period. Mackerel has stated logs sent during beta will not be retroactively billed after GA.
-- **No data retention guarantee**: Mackerel's own wording: because this is a beta feature, they cannot guarantee retention of log data submitted during beta.
-- **Unscheduled maintenance possible**: Maintenance may occur without notice for feature improvements or bug fixes.
-- **Retention window**: 30 days planned for GA; beta currently operates under the same window.
-- **GA is planned for fall 2026** (per Mackerel's official announcement, as of 2026-07-16). Pricing (ingest-volume billing, ¥70/GB excl. tax) has already been published — see the official blog post linked in "References" below.
+- **Pricing**: ¥70/GB excl. tax on the Standard plan for logs ingested from 2026-11-01. The announcement does not describe retroactive billing of beta-period logs.
+- **Data retention guarantee**: the announcement states no guarantee or SLA. Mackerel's terms of service were not read.
+- **Support**: covered by official support from GA.
+- **Retention window**: 30 days, unchanged from the beta.
+- **Settings**: the announcement says no setting change is needed to continue. Whether the OTLP endpoint, authentication header or accepted payload formats changed is not stated and was not checked.
 
-> **Important**: If this integration is used for production security monitoring or compliance purposes (e.g., ransomware-detection alerting), the "no retention guarantee" constraint above must be communicated to stakeholders. Unlike the other 9 vendor integrations in this repo, Mackerel's log feature currently offers no production SLA.
+> **Important**: If this integration is used for production security monitoring or compliance purposes (e.g., ransomware-detection alerting), the absence of a stated retention guarantee or SLA above must be communicated to stakeholders. Unlike the other 9 vendor integrations in this repo, no retention commitment for Mackerel's log feature has been confirmed from its terms.
 
 ### Implementation Status
 
@@ -202,7 +203,7 @@ Checklist of resource IDs/values to gather before starting:
 - [x] OTLP/Protobuf support for the direct-send path (added `OTLP_CONTENT_TYPE=protobuf` option — see "Fixing the direct-send path (OTLP/Protobuf support)" below)
 - [x] Unit tests (32 added: 4 auth-mode tests per handler covering `header` mode/`EXTRA_HEADERS_JSON` merging/missing-secret path/malformed-JSON fail-safe, plus 3 `OTLP_CONTENT_TYPE=protobuf` tests per handler, plus 11 in a dedicated `test_otlp_protobuf.py` — across all three Lambda handlers. cfn-lint and gitleaks also run clean; all 110 tests in the OTel Collector integration's suite pass)
 - [x] Real E2E verification of both the Collector-mediated and Lambda direct-send paths (performed 2026-07-18 against a Free-plan Mackerel organization. Collector-mediated: sent 4 sample FSx audit log records and confirmed arrival with all attributes intact via Mackerel's `findLogs` GraphQL query. Direct-send: initially failed with OTLP/JSON — Mackerel rejected it — then re-verified successfully after adding `OTLP_CONTENT_TYPE=protobuf`, by calling `handler.py`'s actual functions directly. See "Verification gotchas" below for pitfalls hit during this process)
-- [ ] Formal listing in `docs/en/vendor-comparison.md` / `docs/ja/vendor-comparison.md` (listed in the "Emerging/Beta Vendors" section, clearly marked beta, given Mackerel's log feature retains beta constraints; reconsider for the main vendor table at GA)
+- [ ] Formal listing in `docs/en/vendor-comparison.md` / `docs/ja/vendor-comparison.md` (currently in the "Emerging/Beta Vendors" section; moving it to the main table depends on reading Mackerel's terms for a retention commitment and re-running both paths after GA)
 
 **Where this fits in the repo**: two delivery paths now exist. (1) Collector-mediated (`otlphttp/mackerel` exporter; zero Lambda changes) — see [setup guide Steps 1–4](docs/en/setup-guide.md). (2) Lambda sending directly to Mackerel's OTLP endpoint, bypassing a Collector — this path needed a small Lambda change, because Mackerel's `Mackerel-Api-Key` custom header wasn't expressible via the existing `bearer`/`basic` auth modes, so a generic `AUTH_MODE=header` option was added — see [setup guide Step 5](docs/en/setup-guide.md#step-5-direct-send-alternative-skip-the-collector). Neither path contains Mackerel-specific code branches. Both paths have been confirmed end-to-end with a real API key.
 
@@ -232,7 +233,7 @@ Three pitfalls hit during E2E verification, recorded here so the same investigat
 
 - **Monitoring**: watch the 3 CloudWatch Alarms `otel-collector/template.yaml` creates (`<stack-name>-audit-errors`, `<stack-name>-ems-errors`, `<stack-name>-fpolicy-errors`) and the shared DLQ (`<stack-name>-dlq`). Messages accumulating in the DLQ indicate sustained OTLP delivery failures.
 - **Config changes**: rotate the Mackerel API key by updating the secret's value directly in Secrets Manager — no stack redeploy needed unless `ApiKeySecretArn` itself changes. To change the endpoint or auth mode, redeploy with updated `--parameter-overrides` (no Lambda code changes required).
-- **Ongoing beta awareness**: once Mackerel's log feature reaches GA, re-check the retention SLA and pricing, and revisit the beta-constraint language in this README and the setup guide.
+- **Post-GA re-check**: both paths have not been re-run since GA on 2026-11-01. Re-run them before relying on this in production and record the date, plan and result. Check the retention SLA in Mackerel's terms.
 
 ### Rollback and Cleanup
 
@@ -254,6 +255,7 @@ rm -f ../otel-collector/.env.mackerel   # remove the file containing your real A
 
 ### References
 
-- [Mackerel's log feature is now available as an open beta (official blog, JA)](https://mackerel.io/ja/blog/entry/announcement/log-beta-release)
+- [Mackerel's log feature GA release (official blog, JA, 2026-10-30)](https://mackerel.io/ja/blog/entry/announcement/log-ga-release)
+- [Mackerel's log feature is now available as an open beta (official blog, JA, 2026-07-16)](https://mackerel.io/ja/blog/entry/announcement/log-beta-release)
 - [Sending logs to Mackerel (official help, JA)](https://mackerel.io/ja/docs/entry/log/sending)
 - [3 ways to send Rails logs to Mackerel (official blog, JA — pattern for languages without an OTel log bridge)](https://mackerel.io/ja/blog/entry/tech/sending-logs-from-rails)

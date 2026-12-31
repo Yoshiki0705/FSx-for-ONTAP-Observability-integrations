@@ -1,17 +1,17 @@
-# Mackerel Log Feature Setup Guide (Open Beta)
+# Mackerel Log Feature Setup Guide
 
 🌐 [日本語](../ja/setup-guide.md)
 
-> **Scope of this guide**: This guide covers preparing Mackerel credentials and configuring an OpenTelemetry Collector to receive and forward logs to Mackerel (Steps 1–4), plus a direct-send alternative that bypasses the Collector entirely (Step 5). The underlying Lambda/CloudFormation code for both paths now exists in this repo's [OTel Collector integration](../../../otel-collector/) — see [../../README.md#implementation-status](../../README.md#implementation-status) for exactly what has been verified. **Both the Collector-mediated path and the direct-send path (Step 5) have been confirmed end-to-end against a real Mackerel organization** (2026-07-18). Note that the direct-send path requires `OTLP_CONTENT_TYPE=protobuf` — Mackerel's OTLP endpoint rejects JSON — see Step 5.1 below.
+> **Scope of this guide**: This guide covers preparing Mackerel credentials and configuring an OpenTelemetry Collector to receive and forward logs to Mackerel (Steps 1–4), plus a direct-send alternative that bypasses the Collector entirely (Step 5). The underlying Lambda/CloudFormation code for both paths now exists in this repo's [OTel Collector integration](../../../otel-collector/) — see [../../README.md#implementation-status](../../README.md#implementation-status) for exactly what has been verified. **Both the Collector-mediated path and the direct-send path (Step 5) have been confirmed end-to-end against a real Mackerel organization** (2026-07-18, during the open beta; not re-run since GA on 2026-11-01). Note that the direct-send path requires `OTLP_CONTENT_TYPE=protobuf` — Mackerel's OTLP endpoint rejects JSON — see Step 5.1 below.
 
 ## Overview
 
-Mackerel's log feature (opened as public beta on 2026-07-16) accepts logs **only** via OpenTelemetry Protocol (OTLP). There is no proprietary REST API for direct log ingestion. This guide walks through:
+Mackerel's log feature (open beta from 2026-07-16, GA on 2026-11-01) accepts logs **only** via OpenTelemetry Protocol (OTLP). There is no proprietary REST API for direct log ingestion. This guide walks through:
 
 1. Obtaining a Mackerel API key with Write scope
 2. Preparing an OpenTelemetry Collector configuration for the `logs` pipeline
 3. Sending a sample OTLP log payload and confirming arrival in the Mackerel log screen
-4. Understanding the beta constraints before committing to production use
+4. Understanding the GA pricing and retention facts before committing to production use
 
 ## Prerequisites
 
@@ -37,7 +37,7 @@ Even at this documentation-only stage, store the key using the same pattern as o
 ```bash
 aws secretsmanager create-secret \
   --name "mackerel/fsxn-log-credentials" \
-  --description "Mackerel API key (Write scope) for FSx for ONTAP log integration (beta)" \
+  --description "Mackerel API key (Write scope) for FSx for ONTAP log integration " \
   --secret-string '{"api_key":"YOUR_MACKEREL_API_KEY"}' \
   --region ap-northeast-1
 ```
@@ -132,7 +132,7 @@ docker run --rm \
 
 > **Important**: Never commit `config.yaml` with a real API key inline, and avoid passing secrets with `-e KEY=value` directly on the command line — it can persist in shell history and is visible to other users via `ps` on shared hosts. Use `--env-file` with a git-ignored file as shown above, or a secrets-management integration if running on ECS Fargate.
 
-> **Cost note**: Mackerel's log ingestion itself is free during the open beta, but running the Collector (Docker locally, or ECS Fargate in a persistent deployment) has its own AWS infrastructure cost, independent of Mackerel. See the [AWS Infrastructure Cost Estimate](../../../../docs/en/vendor-comparison.md#aws-infrastructure-cost-estimate) table for typical Lambda/EventBridge/Secrets Manager costs; ECS Fargate Collector costs are not yet estimated for this integration. Mackerel has already published its post-GA pricing for the log feature (ingest-volume billing, ¥70/GB excl. tax, planned for fall 2026 GA) — see the official announcement linked in the README's References section — but until GA actually lands, treat any production cost projection based on it as provisional.
+> **Cost note**: Since GA (2026-11-01), Mackerel bills log ingestion on the Standard plan (70 JPY/GB excl. tax, rounded up per GB; no log free allowance; subject to the minimum monthly charge). The Free plan allows up to 1 GB/month, and a new organization has a 2-week trial of up to 1 TB. Running the Collector (Docker locally, or ECS Fargate in a persistent deployment) has its own AWS infrastructure cost, independent of Mackerel. See the [AWS Infrastructure Cost Estimate](../../../../docs/en/vendor-comparison.md#aws-infrastructure-cost-estimate) table for typical Lambda/EventBridge/Secrets Manager costs; ECS Fargate Collector costs are not yet estimated for this integration. The GA announcement is linked in the README's References section.
 
 ## Step 3: Sending a Sample OTLP Log Payload
 
@@ -157,7 +157,7 @@ Before the FSx for ONTAP audit-log Lambda shipper exists, you can validate the C
               "timeUnixNano": "1737000000000000000",
               "severityNumber": 9,
               "severityText": "INFO",
-              "body": { "stringValue": "sample audit log record for Mackerel beta verification" },
+              "body": { "stringValue": "sample audit log record for Mackerel verification" },
               "attributes": [
                 { "key": "operation", "value": { "stringValue": "create" } },
                 { "key": "svm", "value": { "stringValue": "svm-prod-01" } }
@@ -264,21 +264,21 @@ aws cloudformation deploy \
 | Buffering/retry before the vendor | Collector-level (in addition to Lambda's own retry) | Lambda's own retry only |
 | Recommended for | Production, multi-vendor delivery | Quick validation, single-backend, cost-sensitive setups |
 
-This repo's own [OTel Collector README](../../../otel-collector/README.md) generally recommends the Collector-mediated path for production. For a beta feature like Mackerel's log feature, the direct-send path may be preferable for initial validation since it avoids standing up Collector infrastructure just to test a feature that itself has no data-retention guarantee yet.
+This repo's own [OTel Collector README](../../../otel-collector/README.md) generally recommends the Collector-mediated path for production. For initial validation of Mackerel's log feature, the direct-send path may be preferable since it avoids standing up Collector infrastructure; the GA announcement states no data-retention guarantee or SLA.
 
-## Beta Constraints to Communicate Before Production Use
+## Constraints to Communicate Before Production Use
 
-Per Mackerel's official beta announcement (2026-07-16):
+Per Mackerel's GA announcement (2026-10-30, effective 2026-11-01):
 
-- No guarantee of data retention during the beta period
-- Unscheduled maintenance may occur
-- Planned retention window (both beta and GA) is 30 days
-- GA is planned for fall 2026, with ingest-volume pricing (¥70/GB, excl. tax) already published — but the exact GA date is not yet fixed
+- The announcement states no data-retention guarantee or SLA. Mackerel's terms were not read for this guide
+- Retention is 30 days, unchanged from the beta
+- The log feature is covered by official support from GA
+- Standard plan: 70 JPY/GB excl. tax from 2026-11-01. Free plan: up to 1 GB/month. New-organization trial: 2 weeks, up to 1 TB
 
-If this Collector configuration is later wired to the FSx for ONTAP audit-log pipeline for production alerting (e.g., ransomware detection), document this beta status explicitly to anyone relying on the alerts, and treat this integration as **defense-in-depth alongside**, not a replacement for, one of the other 9 GA-verified vendor integrations in this repo.
+If this Collector configuration is later wired to the FSx for ONTAP audit-log pipeline for production alerting (e.g., ransomware detection), document the retention facts above explicitly to anyone relying on the alerts, and treat this integration as **defense-in-depth alongside**, not a replacement for, one of the other 9 E2E-verified vendor integrations in this repo.
 
 ## Next Steps
 
 - Track implementation progress in [../../README.md#implementation-status](../../README.md#implementation-status)
-- Both delivery paths (`bash integrations/otel-collector/scripts/test-local-mackerel.sh` for the Collector-mediated path; a CloudFormation deploy per Step 5.2 above for the direct-send path, with `OtlpContentType=protobuf`) have already been confirmed end-to-end against a real Mackerel organization (2026-07-18)
-- Once Mackerel's log feature reaches GA with a stated data-retention SLA, move it from "Emerging / Beta Vendors Under Evaluation" into `docs/en/vendor-comparison.md` / `docs/ja/vendor-comparison.md`'s main "Supported Vendors" table
+- Both delivery paths (`bash integrations/otel-collector/scripts/test-local-mackerel.sh` for the Collector-mediated path; a CloudFormation deploy per Step 5.2 above for the direct-send path, with `OtlpContentType=protobuf`) were confirmed end-to-end against a real Mackerel organization on 2026-07-18, during the open beta; re-run both after GA before relying on them
+- Once Mackerel's terms are read and state a data-retention SLA, move it from "Emerging / Beta Vendors Under Evaluation" into `docs/en/vendor-comparison.md` / `docs/ja/vendor-comparison.md`'s main "Supported Vendors" table

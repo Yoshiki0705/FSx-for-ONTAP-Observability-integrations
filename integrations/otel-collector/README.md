@@ -24,13 +24,13 @@ See [Prerequisites Guide](../../docs/en/prerequisites.md) for ONTAP audit loggin
 >
 > Tested with `otel/opentelemetry-collector-contrib:0.152.0`. Lambda code unchanged across all backends.
 
-> **✅ Mackerel (open beta, E2E verified 2026-07-18 — both delivery paths)**
+> **✅ Mackerel (E2E verified 2026-07-18 during open beta — both delivery paths; not re-run since GA on 2026-11-01)**
 >
 > | Backend | Status | Path |
 > |---------|--------|------|
 > | Mackerel (log feature) | ✅ Confirmed against a live Mackerel org (Free plan) via the `findLogs` GraphQL query, with all attributes intact | Collector-mediated: `otel-collector-config-mackerel.yaml`. Direct-send: Lambda `AUTH_MODE=header` + `AUTH_HEADER_NAME=Mackerel-Api-Key` + `EXTRA_HEADERS_JSON='{"Accept":"*/*"}'` + `OTLP_CONTENT_TYPE=protobuf` (Mackerel's OTLP endpoint rejects JSON — see `otlp_protobuf.py`) |
 >
-> Mackerel's own log feature is itself still an open beta (public since 2026-07-16, GA date TBD) with no data-retention guarantee, even though this config/code path is now confirmed working end-to-end. See [integrations/mackerel/README.md](../mackerel/README.md) for the full beta constraint list before using this for production alerting. See [Alternative: Mackerel Backend](#alternative-mackerel-backend-open-beta) below for setup steps.
+> Mackerel's log feature reached GA on 2026-11-01. This config/code path was confirmed end-to-end during the beta and has not been re-run since. The GA announcement states a 30-day retention period and no retention guarantee or SLA. See [integrations/mackerel/README.md](../mackerel/README.md) before using this for production alerting. See [Alternative: Mackerel Backend](#alternative-mackerel-backend) below for setup steps.
 
 ## Architecture
 
@@ -141,7 +141,7 @@ bash scripts/test-local-multi-backend.sh
 | OTel Config (default) | `otel-collector-config.yaml` | Grafana Cloud + Honeycomb (otlp_http) |
 | OTel Config (Datadog) | `otel-collector-config-datadog.yaml` | Datadog exporter |
 | OTel Config (Triple) | `otel-collector-config-triple.yaml` | Datadog + Grafana + Honeycomb simultaneous |
-| OTel Config (Mackerel, beta) | `otel-collector-config-mackerel.yaml` | Mackerel exporter — ✅ E2E verified (2026-07-18) |
+| OTel Config (Mackerel) | `otel-collector-config-mackerel.yaml` | Mackerel exporter — ✅ E2E verified (2026-07-18, during beta) |
 | Docker Compose | `docker-compose.yaml` | Local OTel Collector (pinned 0.152.0) |
 | CloudFormation | `template.yaml` | AWS deployment template |
 
@@ -260,9 +260,9 @@ bash scripts/test-local-datadog.sh
 
 This proves the key architectural point: **Lambda code is UNCHANGED** — only the Collector config changes to route logs to Datadog.
 
-## Alternative: Mackerel Backend (Open Beta)
+## Alternative: Mackerel Backend
 
-> **✅ E2E verified (2026-07-18).** Mackerel's log feature itself remains an open beta (public since 2026-07-16; GA date TBD). See [integrations/mackerel/README.md](../mackerel/README.md) for the full beta constraint list (no data retention guarantee, unscheduled maintenance possible) before relying on this for production security monitoring.
+> **✅ E2E verified (2026-07-18, during the open beta; not re-run since GA on 2026-11-01).** The GA announcement states a 30-day retention period and no retention guarantee or SLA. See [integrations/mackerel/README.md](../mackerel/README.md) before relying on this for production security monitoring.
 
 Mackerel's log feature accepts OTLP/HTTP only, using the **same endpoint and auth header as Mackerel's tracing (APM) feature**. No proprietary REST API exists for direct log ingestion.
 

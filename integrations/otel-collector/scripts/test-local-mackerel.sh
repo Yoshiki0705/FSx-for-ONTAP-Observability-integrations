@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # test-local-mackerel.sh — Local E2E test for OTel Collector → Mackerel path
 #
-# ⚠️ Mackerel's log feature is an OPEN BETA (as of 2026-07-16, GA date TBD).
-#    A successful run of this script confirms the Collector → Mackerel OTLP
-#    hop works against a real Mackerel organization, but does NOT carry the
-#    same "✅ Verified working" guarantee as the Datadog/Grafana/Honeycomb
-#    scripts in this directory. See integrations/mackerel/README.md for the
-#    full beta constraint list (no data retention guarantee, unscheduled
-#    maintenance possible) before relying on this for production alerting.
+# ⚠ Mackerel's log feature reached GA on 2026-11-01. This script was last
+#    run against a real Mackerel organization on 2026-07-18, during the open
+#    beta. A successful run confirms the Collector -> Mackerel OTLP hop, but
+#    the GA announcement states no data-retention guarantee or SLA. See
+#    integrations/mackerel/README.md before relying on this for production
+#    alerting.
 #
 # Prerequisites:
 #   - Docker installed (Docker Compose optional — script falls back to docker run)
@@ -40,7 +39,7 @@ log_info()  { echo -e "${GREEN}[INFO]${NC} $*"; }
 log_warn()  { echo -e "${YELLOW}[WARN]${NC} $*"; }
 log_error() { echo -e "${RED}[ERROR]${NC} $*"; }
 
-log_warn "Mackerel's log feature is an OPEN BETA (GA date TBD)."
+log_warn "Mackerel's log feature reached GA on 2026-11-01; the announcement states no retention guarantee."
 log_warn "See integrations/mackerel/README.md before relying on this for production."
 
 # Detect whether docker compose (v2 plugin) is available
@@ -173,5 +172,5 @@ log_info "    3. Confirm the sample log record and its attributes appear"
 log_info ""
 log_info "  Key insight: Lambda handler.py is UNCHANGED."
 log_info "  Only the Collector config determines the backend."
-log_warn "  Reminder: Mackerel's log feature is an open beta (GA date TBD)."
+log_warn "  Reminder: no retention guarantee or SLA is stated in the GA announcement (30-day retention)."
 log_info "======================================="

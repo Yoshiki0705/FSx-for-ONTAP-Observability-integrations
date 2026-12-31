@@ -117,7 +117,7 @@ made.
 | [Self-hosted Management Console](management-console/) | ✅ Validated | AWS-native GUI (Cognito/IAM) — **default GUI path** |
 | [NetApp Console<!-- allow:naming -->](integrations/netapp-console/) | ✅ Verified | GUI management (SaaS) — alternative for existing NetApp SaaS teams |
 | [Automated Incident Response](docs/en/automated-response-guide.md) | ✅ E2E verified | Storage-layer block/snapshot |
-| [Mackerel](integrations/mackerel/) | ✅ E2E verified (open beta) | OTLP/HTTP logs |
+| [Mackerel](integrations/mackerel/) | ✅ E2E verified (2026-07-18, during beta) | OTLP/HTTP logs |
 
 > The AWS-native **GUI/file-management** default is the self-hosted [Management Console](management-console/) plus the [Amplify Gen2 file portal](https://github.com/Yoshiki0705/FSx-for-ONTAP-S3AccessPoints-Serverless-Patterns/tree/main/solutions/amplify-portal) implemented in the sibling repo (React + Amplify Gen2, Cognito auth, S3-Access-Point-backed browse/process/view). This repo's own [integrations/amplify-portal/](integrations/amplify-portal/) audit-correlation module references that app but is **not yet verified end to end**.
 

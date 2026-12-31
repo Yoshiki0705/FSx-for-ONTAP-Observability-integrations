@@ -113,7 +113,7 @@ made.
 | [NetApp Console<!-- allow:naming -->](../../integrations/netapp-console/) | ✅ Verified | GUI management (SaaS) |
 | [Self-hosted Management Console](../../management-console/) | ✅ Validated | AWS-native GUI (Cognito/IAM) |
 | [Automated Incident Response](automated-response-guide.md) | ✅ E2E verified | Storage-layer block/snapshot |
-| [Mackerel](../../integrations/mackerel/) | ✅ E2E verified (open beta) | OTLP/HTTP logs |
+| [Mackerel](../../integrations/mackerel/) | ✅ E2E verified (2026-07-18, during beta) | OTLP/HTTP logs |
 
 ### Telemetry path coverage
 

@@ -1,6 +1,6 @@
 # ✅ E2E verified (2026-07-18) — see otel-collector-config-mackerel.yaml header
-# comment and integrations/mackerel/README.md for full status and beta
-# constraints (Mackerel's log feature itself remains an open beta).
+# comment and integrations/mackerel/README.md for full status, GA pricing
+# and retention (Mackerel's log feature reached GA on 2026-11-01).
 #
 # The explicit `dns:` override below works around a Docker Desktop issue
 # observed during verification: the default embedded DNS resolver
