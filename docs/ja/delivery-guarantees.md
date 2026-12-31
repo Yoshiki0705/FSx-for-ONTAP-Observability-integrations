@@ -128,13 +128,13 @@ EventBridge Scheduler → Lambda (reader) → OTel Collector / Grafana Alloy
 
 | 戦略 | ストレージ | 同時実行 | 重複排除 | 複雑度 |
 |------|-----------|---------|---------|--------|
-| SSM ハイウォーターマーク | SSM Parameter Store | 単一（reserved=1） | 辞書順 | 低 |
+| SSM ハイウォーターマーク | SSM Parameter Store | 単一（reserved=1） | 猶予期間つきのレコード時刻の水位 | 低 |
 | DynamoDB オブジェクト台帳 | DynamoDB | 複数ワーカー | Conditional writes | 中 |
 | SQS メッセージ重複排除 | SQS FIFO | 複数ワーカー | Message dedup ID | 中 |
 
 ### SSM ハイウォーターマーク（Quickstart）
 
-最後に正常処理された S3 キーを保存します。次回実行時はその値以降のキーを一覧取得します。シンプルで無料（SSM 制限内）ですが、単調増加するキーと単一同時実行が必要です。
+S3 キーではなく、監査レコードの時刻（エポックのナノ秒）を保存します。CrowdStrike、Datadog、Grafana の handler がこの方式です（理由は handler のコメントにあります。ONTAP は 1 本の書き込み中の監査ファイルに追記し、そのキーは回転済みのどのファイルよりも後ろに並びます。そのため、`ListObjectsV2` の `StartAfter` にキーを渡すと、水位がそのファイルに達した時点で、新しく回転したファイルが返らなくなります）。実行のたびにプレフィックスを一覧取得し、`LastModified` が「水位 − `CHECKPOINT_GRACE_SECONDS`（既定 300 秒）」より古いファイルだけを読み飛ばします。この猶予期間内に更新されたファイルは再び読まれるため、リトライによる重複は、キーの位置ではなく猶予期間の長さで抑えられます。1 回の実行で扱うファイル数は `MAX_KEYS_PER_RUN`（既定 100）が上限です。シンプルで無料（SSM 制限内）ですが、単一同時実行が必要です。キー形式の古い値や `__INIT__` は初回実行として扱い、プレフィックスを読み直します。他の handler は、この節のために確認していません。
 
 ### DynamoDB オブジェクト台帳（Production）
 
@@ -192,7 +192,7 @@ table.update_item(
 | ベンダー API 5xx | Lambda が3回リトライ → 失敗 → 次回実行でチェックポイントからリトライ | 長時間障害に備え SQS バッファを追加 |
 | ベンダー API 429 | Lambda がバックオフ付きリトライ → タイムアウトの可能性 | MAX_KEYS_PER_RUN を削減; バックプレッシャー用に SQS を追加 |
 | 不正な監査ファイル | パースエラー → チェックポイント停滞 | N回リトライ後の poison-pill 隔離 |
-| Lambda タイムアウト | 最後に成功したキーでチェックポイント | MAX_KEYS_PER_RUN を削減またはタイムアウトを延長 |
+| Lambda タイムアウト | チェックポイントは最後に保存した時刻の水位のまま | MAX_KEYS_PER_RUN を削減またはタイムアウトを延長 |
 | 認証情報ローテーション | コールドスタートまで 401/403 | reload-on-401/403 付き auth_cache を使用 |
 | Scheduler スロットル | DLQ がイベントをキャプチャ | 次回スケジュール実行でギャップをカバー |
 

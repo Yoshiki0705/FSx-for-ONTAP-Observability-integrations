@@ -19,10 +19,13 @@ FSx for ONTAP audit volume
 
 FSx for ONTAP S3 Access Points do not support S3 Event Notifications or
 EventBridge object-level events. The shipper is therefore invoked on a schedule,
-lists objects under the audit prefix, and records the last processed key in an
-SSM Parameter Store checkpoint. Only keys lexicographically greater than the
-checkpoint are processed, so audit logs written under a date-based prefix
-(`YYYY/MM/DD/`) are handled in order, exactly once per rotation.
+lists objects under the audit prefix, and records an audit-record timestamp
+(epoch nanoseconds) in an SSM Parameter Store checkpoint. A file is skipped only
+when its `LastModified` is older than the checkpoint minus `CHECKPOINT_GRACE_SECONDS`
+(default 300), so files modified inside that window are read again and a retry can
+send duplicate records, bounded by that window. A key is not used as the checkpoint:
+ONTAP appends to one active audit file whose key sorts after every rotated file, so
+a key passed to `StartAfter` would stop returning newly rotated files.
 
 This guide covers the audit log path. Two other event sources are optional:
 

@@ -130,13 +130,13 @@ EventBridge Scheduler → Lambda (reader) → OTel Collector / Grafana Alloy
 
 | Strategy | Storage | Concurrency | Deduplication | Complexity |
 |----------|---------|-------------|---------------|-----------|
-| SSM high-watermark | SSM Parameter Store | Single (reserved=1) | Lexical ordering | Low |
+| SSM high-watermark | SSM Parameter Store | Single (reserved=1) | Record-timestamp watermark with a grace window | Low |
 | DynamoDB object ledger | DynamoDB | Multiple workers | Conditional writes | Medium |
 | SQS message dedup | SQS FIFO | Multiple workers | Message dedup ID | Medium |
 
 ### SSM High-Watermark (Quickstart)
 
-Stores the last successfully processed S3 key. Next run lists keys after that value. Simple, free (within SSM limits), but requires monotonically increasing keys and single-concurrency.
+Stores an audit-record timestamp (epoch nanoseconds), not an S3 key. The CrowdStrike, Datadog and Grafana handlers work this way (a handler's own comment explains why: ONTAP appends to one active audit file whose key sorts after every rotated file, so a key passed to `ListObjectsV2` `StartAfter` stops returning newly rotated files once it reaches that file). Each run lists the prefix and skips a file only when its `LastModified` is older than the watermark minus `CHECKPOINT_GRACE_SECONDS` (default 300). Files modified inside that window are read again, so a retry can duplicate records, bounded by the window and not by a key position. `MAX_KEYS_PER_RUN` (default 100) caps the files handled per run. Simple, free (within SSM limits), but requires single concurrency. A leftover key-style or `__INIT__` value is treated as a cold start and the prefix is re-read. Other handlers were not checked for this section.
 
 ### DynamoDB Object Ledger (Production)
 
@@ -194,7 +194,7 @@ Points to settle before implementing, none of which has been tested:
 | Vendor API 5xx | Lambda retries 3x → fails → next run retries from checkpoint | Add SQS buffer for extended outages |
 | Vendor API 429 | Lambda retries with backoff → may timeout | Reduce MAX_KEYS_PER_RUN; add SQS for backpressure |
 | Malformed audit file | Parse error → checkpoint stuck | Poison-pill quarantine after N retries |
-| Lambda timeout | Checkpoint at last successful key | Reduce MAX_KEYS_PER_RUN or increase timeout |
+| Lambda timeout | Checkpoint stays at the last stored timestamp watermark | Reduce MAX_KEYS_PER_RUN or increase timeout |
 | Credential rotation | 401/403 until cold start | Use auth_cache with reload-on-401/403 |
 | Scheduler throttled | DLQ captures event | Next scheduled run covers the gap |
 
