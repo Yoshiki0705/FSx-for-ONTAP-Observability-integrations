@@ -218,7 +218,7 @@ Three choices exist for acting on an SSD capacity alarm: the AWS sample as publi
 >
 > On a first-generation file system an SSD increase cannot be undone, and any SSD, IOPS or throughput change starts a 6-hour cooldown ([storage-capacity-and-IOPS](https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/storage-capacity-and-IOPS.html), `documented`). Test automation with a notify-only or IAM-deny control run before a real increase.
 
-A single observation of an AWS DevOps Agent (read-only agent space) reviewing alarm gaps and unhealthy states of an FSx for ONTAP file system, with the steps for checking its answers against API facts, is in the hub note [Read-only review with AWS DevOps Agent](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/observability/notes/devops-agent-reviews-fsx-for-ontap-read-only.md) (Japanese; not yet reproduced).
+A single observation of an AWS Ops Agent (formerly AWS DevOps Agent; read-only agent space) reviewing alarm gaps and unhealthy states of an FSx for ONTAP file system, with the steps for checking its answers against API facts, is in the hub note [Read-only review with AWS Ops Agent](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/observability/notes/devops-agent-reviews-fsx-for-ontap-read-only.md) (Japanese; not yet reproduced).
 
 ## NetApp public reference
 
