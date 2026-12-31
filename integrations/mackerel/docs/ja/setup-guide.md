@@ -252,7 +252,7 @@ aws cloudformation deploy \
   --capabilities CAPABILITY_NAMED_IAM
 ```
 
-> **注意**: このデプロイは共有の `otel-collector/template.yaml` から3つの Lambda 関数（監査ログ、EMS Webhook、FPolicy）すべてを作成します — 独立した `integrations/mackerel/template.yaml` は存在しません。パラメータの詳細は [OTel Collector README](../../../otel-collector/README.md#alternative-mackerel-backend-open-beta) を参照してください。
+> **注意**: このデプロイは共有の `otel-collector/template.yaml` から3つの Lambda 関数（監査ログ、EMS Webhook、FPolicy）すべてを作成します — 独立した `integrations/mackerel/template.yaml` は存在しません。パラメータの詳細は [OTel Collector README](../../../otel-collector/README.md#alternative-mackerel-backend) を参照してください。
 
 ### 5.3 Collector 経由と直接送信の使い分け
 

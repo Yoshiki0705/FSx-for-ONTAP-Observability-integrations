@@ -252,7 +252,7 @@ aws cloudformation deploy \
   --capabilities CAPABILITY_NAMED_IAM
 ```
 
-> **Note**: This deploys all three Lambda functions (audit log, EMS webhook, FPolicy) from the shared `otel-collector/template.yaml` — there is no separate `integrations/mackerel/template.yaml`. See the [OTel Collector README](../../../otel-collector/README.md#alternative-mackerel-backend-open-beta) for the full parameter reference.
+> **Note**: This deploys all three Lambda functions (audit log, EMS webhook, FPolicy) from the shared `otel-collector/template.yaml` — there is no separate `integrations/mackerel/template.yaml`. See the [OTel Collector README](../../../otel-collector/README.md#alternative-mackerel-backend) for the full parameter reference.
 
 ### 5.3 Collector-Mediated vs. Direct-Send: Which to Use
 
