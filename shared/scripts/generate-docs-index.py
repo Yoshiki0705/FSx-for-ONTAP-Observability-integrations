@@ -45,6 +45,7 @@ CATEGORIES: list[tuple[str, str, list[str]]] = [
         [
             "architecture",
             "architecture-evolution-syslog-vpce",
+            "audit-log-integration-by-destination",
             "event-sources",
             "normalized-event-schema",
             "s3ap-fsxn-specification",
