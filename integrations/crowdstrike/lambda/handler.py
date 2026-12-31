@@ -724,20 +724,56 @@ def _iso_to_epoch(iso_str: str) -> float | None:
         return None
 
 
+def _create_batches(events: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Split HEC events into batches of at most MAX_BATCH_SIZE_BYTES.
+
+    The size counts each serialized event plus the newline that joins it to the
+    next one. An event larger than the limit gets a batch of its own (LogScale
+    decides whether to accept it).
+    """
+    batches: list[list[dict[str, Any]]] = []
+    current: list[dict[str, Any]] = []
+    current_size = 0
+    for event in events:
+        size = len(json.dumps(event).encode("utf-8")) + 1
+        if current and current_size + size > MAX_BATCH_SIZE_BYTES:
+            batches.append(current)
+            current = []
+            current_size = 0
+        current.append(event)
+        current_size += size
+    if current:
+        batches.append(current)
+    return batches
+
+
 def _ship_to_logscale(events: list[dict[str, Any]], token: str) -> int:
-    """Ship HEC events to LogScale with retry."""
+    """Ship HEC events to LogScale in batches, with retry.
+
+    Returns the number of events shipped. Returns 0 when any batch is rejected
+    with a non-retryable status (for example 413), even if earlier batches were
+    accepted, so the caller does not advance the checkpoint past a file that was
+    only partly delivered. A retry then re-sends the accepted batches, so
+    duplicates are possible.
+    """
     if not events:
         return 0
-
-    payload = "\n".join(json.dumps(e) for e in events).encode("utf-8")
     url = f"{LOGSCALE_URL.rstrip('/')}{HEC_PATH}"
     headers = {"Content-Type": "application/json", "Authorization": f"Bearer {token}"}
+    for batch in _create_batches(events):
+        if not _send_batch(batch, url, headers):
+            return 0
+    return len(events)
 
+
+def _send_batch(batch: list[dict[str, Any]], url: str, headers: dict[str, str]) -> bool:
+    """POST one batch. True on success, False on a non-retryable status."""
+    payload = "\n".join(json.dumps(e) for e in batch).encode("utf-8")
     for attempt in range(MAX_RETRIES):
         try:
             resp = http.request("POST", url, body=payload, headers=headers, timeout=30.0)
             if resp.status < 300:
-                return len(events)
+                return True
             if resp.status == 429:
                 time.sleep(2 ** (attempt + 1))
                 continue
@@ -745,10 +781,9 @@ def _ship_to_logscale(events: list[dict[str, Any]], token: str) -> int:
                 time.sleep(2 ** (attempt + 1) + random.uniform(0, 1))
                 continue
             logger.error("LogScale error %d: %s", resp.status, resp.data.decode()[:500])
-            return 0
+            return False
         except urllib3.exceptions.HTTPError as e:
             if attempt < MAX_RETRIES - 1:
                 time.sleep(2 ** (attempt + 1))
             logger.warning("HTTP error (attempt %d): %s", attempt + 1, e)
-
     raise RuntimeError(f"Failed to ship to LogScale after {MAX_RETRIES} retries")

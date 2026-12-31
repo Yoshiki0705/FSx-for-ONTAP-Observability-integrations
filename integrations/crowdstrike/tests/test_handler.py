@@ -132,6 +132,52 @@ class TestShipToLogscale:
                 assert result == 1
 
 
+class TestShipBatching:
+    """MAX_BATCH_SIZE_BYTES splits one file's events across several POSTs (#211)."""
+
+    @staticmethod
+    def _events(count, text_len):
+        return [{"event": {"n": i, "pad": "x" * text_len}, "source": "fsxn",
+                 "sourcetype": "fsxn:audit", "index": "fsxn_audit"} for i in range(count)]
+
+    def test_file_larger_than_limit_is_split_and_every_batch_fits(self, reset_handler):
+        handler = reset_handler
+        events = self._events(20, 1000)
+        with patch.object(handler, "MAX_BATCH_SIZE_BYTES", 5000):
+            ok = MagicMock(status=200, data=b"{}")
+            with patch.object(handler.http, "request", return_value=ok) as mock_req:
+                result = handler._ship_to_logscale(events, "t")
+        assert result == 20
+        assert mock_req.call_count > 1
+        sent = [c.kwargs["body"] for c in mock_req.call_args_list]
+        assert all(len(b) <= 5000 for b in sent)
+        lines = [json.loads(line) for b in sent for line in b.decode().split("\n")]
+        assert [e["event"]["n"] for e in lines] == list(range(20))
+
+    def test_small_file_is_one_post(self, reset_handler):
+        handler = reset_handler
+        ok = MagicMock(status=200, data=b"{}")
+        with patch.object(handler.http, "request", return_value=ok) as mock_req:
+            assert handler._ship_to_logscale(self._events(3, 10), "t") == 3
+        mock_req.assert_called_once()
+
+    def test_rejected_batch_returns_zero_and_stops_sending(self, reset_handler):
+        handler = reset_handler
+        events = self._events(20, 1000)
+        ok = MagicMock(status=200, data=b"{}")
+        too_large = MagicMock(status=413, data=b"too large")
+        with patch.object(handler, "MAX_BATCH_SIZE_BYTES", 5000):
+            with patch.object(handler.http, "request", side_effect=[ok, too_large]) as mock_req:
+                assert handler._ship_to_logscale(events, "t") == 0
+        assert mock_req.call_count == 2
+
+    def test_event_larger_than_limit_gets_its_own_batch(self, reset_handler):
+        handler = reset_handler
+        with patch.object(handler, "MAX_BATCH_SIZE_BYTES", 100):
+            batches = handler._create_batches(self._events(2, 500))
+        assert [len(b) for b in batches] == [1, 1]
+
+
 class TestGetIngestToken:
     """Tests for token retrieval from Secrets Manager."""
 
