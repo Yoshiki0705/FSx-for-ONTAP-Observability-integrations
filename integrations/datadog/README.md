@@ -26,9 +26,10 @@ FSx for ONTAP audit volume
 ```
 
 FSx for ONTAP S3 Access Points do not emit S3 Event Notifications, so the shipper
-polls on a schedule and tracks the last processed key in an SSM Parameter Store
-checkpoint. Only keys after the checkpoint are processed, so each rotated audit
-file is shipped once.
+polls on a schedule and tracks an audit-record timestamp in an SSM Parameter Store
+checkpoint. Each run lists the prefix and skips a file only when its `LastModified`
+is older than the checkpoint minus `CHECKPOINT_GRACE_SECONDS` (default 300), so a
+retry can re-send records from files modified inside that window.
 
 Two optional real-time sources close the rotation-latency gap:
 
@@ -154,7 +155,7 @@ for ONTAP file system to confirm a first-time reader can reproduce it:
 | `scripts/deploy.sh` (Step 3.1) | ✅ Stack + real Lambda code, 3-5 min |
 | `scripts/verify.sh` (Step 5.1) | ✅ 4/4 checks passed |
 | Namespaced ONTAP XML → Datadog | ✅ 2 files / 3 events shipped and indexed |
-| SSM checkpoint advance + idempotent re-run | ✅ Re-run is a no-op (no duplicates) |
+| SSM checkpoint advance + re-run | ✅ Re-run was a no-op in August 2026, with the key-based checkpoint. The checkpoint became a timestamp on 2026-10-10 (#136); this step has not been re-run since |
 | EventBridge Scheduler self-firing | ✅ Automatic invocations at 5-min intervals |
 | Lambda errors during the run | ✅ 0 |
 | Access point resource policy required? | ✅ No — same-account IAM was sufficient |
@@ -279,7 +280,7 @@ These facets enable:
 
 ## Important Notes
 
-- **FSx for ONTAP S3 APs do NOT support S3 Event Notifications.** Lambda is invoked on a schedule (EventBridge Scheduler) and uses checkpointing to process only newly rotated files.
+- **FSx for ONTAP S3 APs do NOT support S3 Event Notifications.** Lambda is invoked on a schedule (EventBridge Scheduler) and uses a timestamp checkpoint to skip files already shipped (files modified within the 5-minute grace window are read again).
 - **Internet-origin S3 APs** timed out with only a Gateway Endpoint in our environment. If Lambda is in a VPC, use NAT Gateway or create a VPC-origin AP.
 - Audit log format: EVTX or XML (configured via `vserver audit create -format {evtx|xml}`)
 - **Datadog region**: This integration is verified on AP1 (ap1.datadoghq.com). Adjust `DatadogSite` parameter for other regions.

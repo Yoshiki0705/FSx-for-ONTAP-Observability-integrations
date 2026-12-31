@@ -64,17 +64,18 @@ The quickstart uses:
 Increase these values only if:
 - Your Grafana endpoint has known maintenance windows > 1 hour
 - You have a defined duplicate-handling strategy (idempotent delivery)
-- You accept that retried events may process already-checkpointed files (safe due to StartAfter)
+- You accept that retried events may process already-checkpointed files (files modified within `CHECKPOINT_GRACE_SECONDS` of the watermark are read again, so duplicates are bounded by that window)
 
 ## Failure-Path Test Coverage
 
 The test suite covers checkpoint safety:
 
-1. Two keys listed, first succeeds, second delivery fails → checkpoint remains at first key only
-2. Grafana returns failure → Lambda raises → checkpoint does not advance
-3. Empty files (0 parseable records) → treated as success, checkpoint advances
-4. Scheduler re-run after failure → failed key is retried from checkpoint
-5. Reserved concurrency prevents overlapping execution (CloudFormation assertion)
+1. A scheduled run that ships fresh records advances the timestamp watermark (`test_scheduler_ships_fresh_records_and_advances_watermark`)
+2. A delivery error stops the run (`test_scheduler_stops_on_error`)
+3. A file older than the watermark is dropped (`test_file_older_than_watermark_is_dropped`)
+4. The fixed-key active audit file does not stop later rotated files (`test_active_file_fixed_key_does_not_stop_later_rotated_files`)
+5. An `__INIT__` or legacy key-style checkpoint is a cold start, not a crash
+6. Reserved concurrency prevents overlapping execution (CloudFormation assertion)
 
 
 ## Poller Tuning
@@ -120,7 +121,7 @@ Decrease (e.g., `rate(1 minute)`) when:
 
 Before deploying the audit log poller to production, validate:
 
-- [ ] Audit log file naming is monotonically increasing (lexical order matches chronological order)
+- [ ] Audit log files have a reliable `LastModified` (the checkpoint compares it with the timestamp watermark)
 - [ ] Audit log rotation interval is known and documented
 - [ ] Late-arriving files are not expected, or a lookback window is configured
 - [ ] Average file size is measured (affects Lambda duration per file)
@@ -128,10 +129,10 @@ Before deploying the audit log poller to production, validate:
 - [ ] Lambda p95 duration is below the schedule interval
 - [ ] S3 Access Point file-system user has read permission on the audit log path
 - [ ] S3 Access Point resource policy allows the Lambda execution role
-- [ ] `StartAfter` checkpoint behavior is validated with your key naming pattern
+- [ ] `CHECKPOINT_GRACE_SECONDS` (default 300) covers the gap between a record being written and the object's `LastModified` settling
 - [ ] Scheduler DLQ alarm is configured
 
-> **Why this matters**: The `StartAfter` high-watermark checkpoint assumes audit log keys are monotonically increasing and immutable. If files can arrive out of lexical order or be overwritten, use a DynamoDB object ledger instead.
+> **Why this matters**: The Quickstart checkpoint is an audit-record timestamp, not a key, because ONTAP appends to one active audit file whose key sorts after every rotated file. A file that arrives later than the grace window, or is overwritten after the watermark passed it, is not read again. If that can happen, use a DynamoDB object ledger instead.
 
 ## Ownership Matrix
 
