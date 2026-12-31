@@ -124,9 +124,10 @@ response = s3_client.list_objects_v2(
 | S3 Event Notifications | ❌ | Cannot directly trigger Lambda | Use EventBridge Rule |
 | Object Lifecycle | ❌ | No automatic deletion/transition | Custom Lambda for periodic cleanup |
 | Object Versioning | ❌ | No version management | DynamoDB version tracking |
-| Presigned URLs | ❌ | No time-limited sharing | Copy to standard S3 + presign |
 | SSE-KMS | ❌ | No custom KMS keys | FSx volume-level KMS encryption |
-| PutObject > 5GB | ❌ | Cannot write large files | Multipart Upload (within 5GB) |
+| Upload > 50 GiB per object | ❌ | Cannot write larger objects | Multipart Upload for objects up to 50 GiB; downloads can be larger |
+
+Presigned URLs are listed as `Presign: Supported` in the AWS [access point compatibility table](https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/access-points-for-fsxn-object-api-support.html) (read 2027-01-01). Earlier versions of this page listed them as unsupported.
 
 ---
 
@@ -218,7 +219,6 @@ Key constraints relevant to this project:
 | ListObjectsV2 latency | 1.3-1.4x native S3 at 10-5,000 objects (measured 2026-08-05); untested beyond 5,000 | No mitigation needed at this scale. For large directories, consolidate files and partition the keyspace — see the note below |
 | SSE-FSX encryption only | SSE-S3, SSE-KMS, SSE-C not supported | Use default SSE-FSX (transparent, AWS KMS managed) |
 | No Object Versioning | S3 versioning not available | Use ONTAP Snapshot for point-in-time recovery |
-| Presigned URLs: Not officially supported | Works in practice but not guaranteed | Use for non-critical paths only; prefer IAM-based access |
 | ONTAP 9.17.1+ required | Minimum version for S3 Access Points | Verify FSx file system ONTAP version before deployment |
 
 For the full matrix including platform-specific compatibility (Athena, Glue, EMR, Databricks, Snowflake, Bedrock), see the [complete document](https://github.com/Yoshiki0705/FSx-for-ONTAP-Lakehouse-Integrations/blob/main/docs/en/compatibility-matrix.md).
