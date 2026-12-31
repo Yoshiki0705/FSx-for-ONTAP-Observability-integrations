@@ -113,7 +113,7 @@
 | [セルフホスト Management Console](../../management-console/docs/ja/setup-guide.md) | ✅ 検証済み | AWS ネイティブ GUI（Cognito/IAM）— **既定の GUI 経路** |
 | [NetApp Console<!-- allow:naming -->](../../integrations/netapp-console/)（英語） | ✅ 検証済み | GUI 管理（SaaS）— 既存 NetApp SaaS 利用チーム向けの代替 |
 | [自動インシデント対応](automated-response-guide.md) | ✅ E2E 検証済み | ストレージ層 block/snapshot |
-| [Mackerel](../../integrations/mackerel/docs/ja/setup-guide.md) | ✅ E2E 検証済み（オープンβ） | OTLP/HTTP ログ |
+| [Mackerel](../../integrations/mackerel/docs/ja/setup-guide.md) | ✅ E2E 検証済み（2026年7月18日、β期間中） | OTLP/HTTP ログ |
 
 > AWS ネイティブの **GUI/ファイル管理** の既定は、セルフホストの [Management Console](../../management-console/) と、姉妹リポジトリで実装された [Amplify Gen2 ファイルポータル](https://github.com/Yoshiki0705/FSx-for-ONTAP-S3AccessPoints-Serverless-Patterns/tree/main/solutions/amplify-portal)（React + Amplify Gen2、Cognito 認証、S3 Access Points を介した参照・処理・閲覧）です。本リポジトリ自身の [integrations/amplify-portal/](../../integrations/amplify-portal/) 監査相関モジュールはそのアプリを参照しますが、**まだ E2E 検証は済んでいません**。
 

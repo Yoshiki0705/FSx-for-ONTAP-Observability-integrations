@@ -1,11 +1,11 @@
-# OTel Collector Configuration — Mackerel (log feature, open beta)
+# OTel Collector Configuration — Mackerel (log feature)
 #
 # ✅ E2E verified (2026-07-18): a sample FSx audit log payload sent through
 # this Collector config was confirmed present in Mackerel's log search UI
-# with this repository's generated audit attributes searchable. Mackerel's
-# own log feature itself remains an open beta (GA'd as beta 2026-07-16; GA
-# date TBD) — see integrations/mackerel/README.md for beta constraints
-# (no data retention guarantee, unscheduled maintenance possible).
+# with this repository's generated audit attributes searchable. That run was
+# during Mackerel's open beta (2026-07-16 to 2026-10-31); the log feature reached
+# GA on 2026-11-01 and this config has not been re-run since. See
+# integrations/mackerel/README.md for GA pricing and the 30-day retention.
 #
 # Mackerel's log feature accepts OTLP/HTTP only — the SAME endpoint and auth
 # header used by Mackerel's tracing (APM) feature.

@@ -1,17 +1,17 @@
-# Mackerel ログ機能 セットアップガイド（オープンβ）
+# Mackerel ログ機能 セットアップガイド
 
 🌐 [English](../en/setup-guide.md)
 
-> **本ガイドの範囲**: 本ガイドは Mackerel の認証情報準備と、OpenTelemetry Collector でログを受信・転送する設定手順（Step 1〜4）、および Collector を経由せず直接送信する代替手段（Step 5）を扱います。両方の経路の Lambda / CloudFormation コードは、本リポジトリの [OTel Collector 統合](../../../otel-collector/) に既に存在します — 実際に何が検証済みかは [../../README.md#実装ステータス](../../README.md#実装ステータス) を参照してください。**Collector 経由の経路、直接送信の経路（Step 5）とも、実際の Mackerel オーガニゼーションに対する E2E 実行を確認済みです**（2026年7月18日）。直接送信の経路では `OTLP_CONTENT_TYPE=protobuf` の指定が必須です — Mackerel の OTLP エンドポイントは JSON を拒否します。詳細は下記 Step 5.1 を参照してください。
+> **本ガイドの範囲**: 本ガイドは Mackerel の認証情報準備と、OpenTelemetry Collector でログを受信・転送する設定手順（Step 1〜4）、および Collector を経由せず直接送信する代替手段（Step 5）を扱います。両方の経路の Lambda / CloudFormation コードは、本リポジトリの [OTel Collector 統合](../../../otel-collector/) に既に存在します — 実際に何が検証済みかは [../../README.md#実装ステータス](../../README.md#実装ステータス) を参照してください。**Collector 経由の経路、直接送信の経路（Step 5）とも、実際の Mackerel オーガニゼーションに対する E2E 実行を確認済みです**（2026年7月18日、オープンβ期間中。2026年11月1日の正式リリース後は再実行していません）。直接送信の経路では `OTLP_CONTENT_TYPE=protobuf` の指定が必須です — Mackerel の OTLP エンドポイントは JSON を拒否します。詳細は下記 Step 5.1 を参照してください。
 
 ## 概要
 
-Mackerel のログ機能（2026年7月16日にオープンβとして公開）は OpenTelemetry Protocol (OTLP) 経由の送信**のみ**を受け付けます。ログ直接投稿用の独自 REST API はありません。本ガイドでは以下を行います:
+Mackerel のログ機能（2026年7月16日にオープンβとして公開、2026年11月1日に正式リリース）は OpenTelemetry Protocol (OTLP) 経由の送信**のみ**を受け付けます。ログ直接投稿用の独自 REST API はありません。本ガイドでは以下を行います:
 
 1. Write 権限のある Mackerel API キーの取得
 2. `logs` パイプライン用の OpenTelemetry Collector 設定の準備
 3. サンプル OTLP ログペイロードの送信と、Mackerel ログ画面での到着確認
-4. 本番利用前に理解すべきβ版の制約
+4. 本番利用前に理解すべき正式版の料金と保存期間の事実
 
 ## 前提条件
 
@@ -37,7 +37,7 @@ Mackerel のログ機能（2026年7月16日にオープンβとして公開）�
 ```bash
 aws secretsmanager create-secret \
   --name "mackerel/fsxn-log-credentials" \
-  --description "Mackerel API key (Write scope) for FSx for ONTAP log integration (beta)" \
+  --description "Mackerel API key (Write scope) for FSx for ONTAP log integration" \
   --secret-string '{"api_key":"YOUR_MACKEREL_API_KEY"}' \
   --region ap-northeast-1
 ```
@@ -132,7 +132,7 @@ docker run --rm \
 
 > **重要**: 実際の API キーをインラインで記述した `config.yaml` を絶対にコミットしないでください。また、`-e KEY=value` のようにコマンドライン上に直接シークレットを渡すことは避けてください — シェル履歴に残り、共有ホストでは他ユーザーが `ps` で確認できてしまいます。上記のように git 管理外の `--env-file` を使用するか、ECS Fargate で運用する場合はシークレット管理機能（Secrets Manager 連携）を使用してください。
 
-> **コストに関する補足**: Mackerel のログ取り込み自体はオープンβ期間中は無料ですが、Collector の実行（ローカル Docker、または常設運用の ECS Fargate）には Mackerel とは独立した AWS インフラコストが発生します。Lambda / EventBridge / Secrets Manager の典型的なコストは [AWS インフラコスト推定](../../../../docs/ja/vendor-comparison.md#aws-インフラコスト推定) の表を参照してください。ECS Fargate 上の Collector コストは本統合ではまだ見積もっていません。Mackerel のログ機能の正式版料金（インジェスト量課金、70円/GB税抜、2026年秋GA予定）は既に公表されていますが（README「参考資料」の公式ブログを参照）、GA自体がまだ到達していないため、本番運用のコスト見積もりは暫定値として扱ってください。
+> **コストに関する補足**: 2026年11月1日の正式リリース以降、スタンダードプランではログの取り込みが課金されます（70円/GB税抜、GB単位で切り上げ。ログの無料枠なし、最低利用料金の対象）。フリープランは月間1GBまで、新規オーガニゼーションには2週間・1TBまでのトライアルがあります。Collector の実行（ローカル Docker、または常設運用の ECS Fargate）には Mackerel とは独立した AWS インフラコストが発生します。Lambda / EventBridge / Secrets Manager の典型的なコストは [AWS インフラコスト推定](../../../../docs/ja/vendor-comparison.md#aws-インフラコスト推定) の表を参照してください。ECS Fargate 上の Collector コストは本統合ではまだ見積もっていません。正式リリースの告知は README「参考資料」にリンクしています。
 
 ## Step 3: サンプル OTLP ログペイロードの送信
 
@@ -157,7 +157,7 @@ FSx for ONTAP 監査ログ用の Lambda 配信部分が実装される前でも�
               "timeUnixNano": "1737000000000000000",
               "severityNumber": 9,
               "severityText": "INFO",
-              "body": { "stringValue": "sample audit log record for Mackerel beta verification" },
+              "body": { "stringValue": "sample audit log record for Mackerel verification" },
               "attributes": [
                 { "key": "operation", "value": { "stringValue": "create" } },
                 { "key": "svm", "value": { "stringValue": "svm-prod-01" } }
@@ -252,7 +252,7 @@ aws cloudformation deploy \
   --capabilities CAPABILITY_NAMED_IAM
 ```
 
-> **注意**: このデプロイは共有の `otel-collector/template.yaml` から3つの Lambda 関数（監査ログ、EMS Webhook、FPolicy）すべてを作成します — 独立した `integrations/mackerel/template.yaml` は存在しません。パラメータの詳細は [OTel Collector README](../../../otel-collector/README.md#alternative-mackerel-backend-open-beta) を参照してください。
+> **注意**: このデプロイは共有の `otel-collector/template.yaml` から3つの Lambda 関数（監査ログ、EMS Webhook、FPolicy）すべてを作成します — 独立した `integrations/mackerel/template.yaml` は存在しません。パラメータの詳細は [OTel Collector README](../../../otel-collector/README.md#alternative-mackerel-backend) を参照してください。
 
 ### 5.3 Collector 経由と直接送信の使い分け
 
@@ -264,21 +264,21 @@ aws cloudformation deploy \
 | ベンダーに送る前のバッファリング/リトライ | Collector 側（Lambda 自身のリトライに加えて） | Lambda 自身のリトライのみ |
 | 推奨されるケース | 本番運用、マルチベンダー配信 | 迅速な検証、単一バックエンド、コストを抑えたい構成 |
 
-本リポジトリの [OTel Collector README](../../../otel-collector/README.md) は、一般的に本番運用では Collector 経由の経路を推奨しています。Mackerel のログ機能のようなβ版機能の場合、データ保持の保証がまだない機能をテストするためだけに Collector インフラを立てるコストを避けられるという点で、初回検証には直接送信の経路が向いている場合があります。
+本リポジトリの [OTel Collector README](../../../otel-collector/README.md) は、一般的に本番運用では Collector 経由の経路を推奨しています。Mackerel のログ機能の初回検証では、Collector インフラを立てるコストを避けられる直接送信の経路が向いている場合があります。ただし、正式リリースの告知にデータ保持の保証や SLA の記載はありません。
 
-## 本番利用前に周知すべきβ版の制約
+## 本番利用前に周知すべき制約
 
-Mackerel公式のβ版公開告知（2026年7月16日）による内容:
+Mackerel 公式の正式リリース告知（2026年10月30日発表、11月1日適用）による内容:
 
-- β期間中のデータ保持は保証されない
-- 臨時メンテナンスが予告なく発生する可能性がある
-- 保存期間（β版・正式版とも）は30日間を予定
-- 正式リリースは2026年秋頃を予定。料金体系（インジェスト量課金、70円/GB税抜）は既に公表済みだが、正式な GA 日付自体は未確定
+- 告知にデータ保持の保証や SLA の記載はありません。本ガイドの作成では Mackerel の利用規約を読んでいません
+- 保存期間は30日間で、β期間から変わりません
+- 正式リリースから、ログ機能は公式サポートの対象です
+- スタンダードプラン: 2026年11月1日から70円/GB税抜。フリープラン: 月間1GBまで。新規オーガニゼーションのトライアル: 2週間、1TBまで
 
-この Collector 設定を将来 FSx for ONTAP 監査ログパイプラインに接続し、本番のアラート用途（ランサムウェア検知等）に使う場合は、このβ版という位置づけをアラートの利用者に明示してください。また、本統合は本リポジトリの他9ベンダー（正式版で検証済み）の**代替ではなく、多層防御の一環として併用する**ものとして扱ってください。
+この Collector 設定を将来 FSx for ONTAP 監査ログパイプラインに接続し、本番のアラート用途（ランサムウェア検知等）に使う場合は、上記の保存期間の事実をアラートの利用者に明示してください。また、本統合は本リポジトリの他9ベンダー（E2E 検証済み）の**代替ではなく、多層防御の一環として併用する**ものとして扱ってください。
 
 ## 次のステップ
 
 - 実装進捗は [../../README.md#実装ステータス](../../README.md#実装ステータス) で追跡
-- 両方の配信経路（Collector 経由は `bash integrations/otel-collector/scripts/test-local-mackerel.sh`、直接送信は上記 Step 5.2 の CloudFormation デプロイに `OtlpContentType=protobuf` を指定）について、実際の Mackerel オーガニゼーションへの E2E 送信を確認済み（2026年7月18日）
-- Mackerel のログ機能が正式版に到達し、データ保持の SLA が明示された段階で、「検証中・β版ベンダー」から `docs/en/vendor-comparison.md` / `docs/ja/vendor-comparison.md` の「対応ベンダー一覧」メイン表へ移行する
+- 両方の配信経路（Collector 経由は `bash integrations/otel-collector/scripts/test-local-mackerel.sh`、直接送信は上記 Step 5.2 の CloudFormation デプロイに `OtlpContentType=protobuf` を指定）について、実際の Mackerel オーガニゼーションへの E2E 送信を2026年7月18日（オープンβ期間中）に確認しました。正式リリース後は、本番で頼る前に両方を再実行してください
+- Mackerel の利用規約を読み、データ保持の SLA が明示されていることを確認した段階で、「検証中・β版ベンダー」から `docs/en/vendor-comparison.md` / `docs/ja/vendor-comparison.md` の「対応ベンダー一覧」メイン表へ移行する

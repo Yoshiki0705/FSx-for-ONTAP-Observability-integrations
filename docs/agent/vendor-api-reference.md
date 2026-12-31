@@ -19,7 +19,7 @@ Endpoint, auth header, batch limit and Firehose support per vendor.
 | Sumo Logic | `https://endpoint<N>.collection.sumologic.com/...` | Embedded in URL | 1MB | ❌ | |
 | Honeycomb | `https://api.honeycomb.io` | `x-honeycomb-team: <hcaik_key>` | 5MB | ❌ | ✅ Verified via otlp_http exporter + x-honeycomb-dataset header |
 | OTel (OTLP) | `http://<collector>:4318/v1/logs` | Configurable | Configurable | ❌ | ✅ Verified: Datadog + Grafana + Honeycomb multi-backend (0.152.0) |
-| Mackerel | `https://otlp-vaxila.mackerelio.com` (OTLP/HTTP only) | `Mackerel-Api-Key: <key>` header | ~3.5MB (`sending_queue.batch.max_size` bytes) | ❌ | 📋 Planning only — Mackerel's own log feature is open beta (2026-07-16); no Lambda/`template.yaml` in this repo yet. Same endpoint/auth as Mackerel's tracing (APM) feature. See `integrations/mackerel/README.md`. |
+| Mackerel | `https://otlp-vaxila.mackerelio.com` (OTLP/HTTP only) | `Mackerel-Api-Key: <key>` header | ~3.5MB (`sending_queue.batch.max_size` bytes) | ❌ | 📋 Planning only — Mackerel's own log feature reached GA on 2026-11-01 (open beta from 2026-07-16); no Lambda/`template.yaml` in this repo yet. Same endpoint/auth as Mackerel's tracing (APM) feature. See `integrations/mackerel/README.md`. |
 
 Sources: [Datadog Logs API](https://docs.datadoghq.com/api/latest/logs/) | [New Relic Log API](https://docs.newrelic.com/docs/enable-new-relic-logs-http-input/) | [Grafana Loki HTTP API](https://grafana.com/docs/loki/latest/reference/loki-http-api/) | [Splunk HEC](https://docs.splunk.com/Documentation/Splunk/9.4.0/Data/FormateventsforHTTPEventCollector) | [OpenTelemetry Lambda](https://github.com/open-telemetry/opentelemetry-lambda)
 

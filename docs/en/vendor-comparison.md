@@ -116,11 +116,11 @@ The vendors below are **not yet part of the "Supported Vendors" table above** �
 
 | Vendor | Delivery Method | Auth Method | Status |
 |--------|-----------------|-------------|--------|
-| [Mackerel](../../integrations/mackerel/) | OTLP/HTTP only (`https://otlp-vaxila.mackerelio.com`) | `Mackerel-Api-Key` header (Write scope) | ✅ E2E verified (2026-07-18) against a live Mackerel organization — Mackerel's log feature is itself still an **open beta** (opened 2026-07-16; GA planned for fall 2026 with ingest-volume pricing already published), so this listing remains separate from "Supported Vendors" above. |
+| [Mackerel](../../integrations/mackerel/) | OTLP/HTTP only (`https://otlp-vaxila.mackerelio.com`) | `Mackerel-Api-Key` header (Write scope) | ✅ E2E verified (2026-07-18) against a live Mackerel organization — the send was tested during the open beta, and Mackerel's log feature reached GA on 2026-11-01 (ingest-volume billing; the post-GA paths have not been re-run). This listing stays separate from "Supported Vendors" above until the retention question below is read from Mackerel's terms. |
 
-**Why Mackerel is listed separately, not in the main table**: a real end-to-end send has now been confirmed against a live Mackerel organization (Free plan), so that readiness gate is cleared. What remains is that Mackerel's own log feature needs to reach GA with a stated data-retention SLA before it can be treated on equal footing with the 9 GA-verified vendors above. Until GA, treat Mackerel as **defense-in-depth alongside**, not a replacement for, one of those 9 vendors — particularly for ransomware-detection alerting or other production security use cases where Mackerel's current "no data retention guarantee" beta caveat is unacceptable.
+**Why Mackerel is listed separately, not in the main table**: a real end-to-end send has now been confirmed against a live Mackerel organization (Free plan), so that readiness gate is cleared. Mackerel's log feature reached GA on 2026-11-01 and is covered by official support. The GA announcement gives a 30-day retention period but does not state a retention guarantee or SLA, and Mackerel's terms were not read for this page. Until that is read and the post-GA paths are re-run, treat Mackerel as **defense-in-depth alongside**, not a replacement for, one of those 9 vendors — particularly for ransomware-detection alerting or other production security use cases that depend on a retention commitment.
 
-See [integrations/mackerel/README.md](../../integrations/mackerel/README.md) for the full beta-constraint list and implementation roadmap.
+See [integrations/mackerel/README.md](../../integrations/mackerel/README.md) for the GA pricing, retention facts and implementation roadmap.
 
 ## Trial & Verification Notes
 
