@@ -10,7 +10,7 @@ This page maps the audit-related logs of Amazon FSx for NetApp ONTAP (FSx for ON
 
 **Conclusion.** Keep reading the file access audit log directly through S3 Access Points as the default. Add the following only when a concrete requirement calls for it:
 
-1. **Copy to a standard S3 bucket** when you need bucket features that S3 Access Points on FSx for ONTAP do not support (event notifications, versioning, Object Lock, lifecycle), or a central bucket in another account. AWS documents server-side copy from an access point to a bucket, but **the Hub measured `403 AccessDenied` on all 9 conditions it tried on 2026-12-21**. Design the copier to read with `GetObject` and write with `PutObject` unless a re-test shows the copy works.
+1. **Copy to a standard S3 bucket** when you need bucket features that S3 Access Points on FSx for ONTAP do not support (event notifications, versioning, Object Lock, lifecycle), or a central bucket in another account. AWS documents server-side copy from an access point to a bucket, but **the Hub measured `403 AccessDenied` on all 9 conditions it tried on 2026-12-21, and a re-run on 2027-01-01 returned 403 again**. Design the copier to read with `GetObject` and write with `PutObject` unless a re-test shows the copy works.
 2. **A FlexClone of a snapshot, with its own access point,** when you need to replay, back-fill or test a pipeline against production-sized audit data without touching the production audit volume or the production access point. The Hub measured creating a clone and attaching an access point in about 62 to 71 seconds through the FSx API.
 3. **A SnapMirror destination volume with its own access point** when collection should read from a replica. A sibling repository measured reading a mounted destination volume through an access point while SnapMirror kept running; the replication lag can be exposed as a pipeline freshness signal.
 
@@ -80,7 +80,7 @@ Constraints that shape every other pattern on this page:
 
 ### What the Hub Measured
 
-On 2026-12-21, in `ap-northeast-1` on a first-generation `SINGLE_AZ_1` file system (ONTAP 9.19.1P4D3), `CopyObject`, `UploadPartCopy` and `aws s3 cp` with an access point as the source and a standard bucket in the same Region as the destination returned `403 AccessDenied` under all 9 conditions tried (Internet and VPC origin, UNIX and Windows identities, several copy parameters). The same day, `GetObject` from the access point, copy from a bucket to an access point, and copy within one access point succeeded. The denial happens before ONTAP: the ONTAP audit log has no record of it. `GetObject` followed by `PutObject` (multipart for large files) matched on SHA-256 for two files. Earlier successes in the same direction are in CloudTrail on 2026-12-06 and 2026-12-08, so the behavior changed between those dates and 12-21. The Hub states that the cause and any later change are unknown. ([note, Japanese](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/access-point-to-bucket-copy-denied.md))
+On 2026-12-21, in `ap-northeast-1` on a first-generation `SINGLE_AZ_1` file system (ONTAP 9.19.1P4D3), `CopyObject`, `UploadPartCopy` and `aws s3 cp` with an access point as the source and a standard bucket in the same Region as the destination returned `403 AccessDenied` under all 9 conditions tried (Internet and VPC origin, UNIX and Windows identities, several copy parameters). The same day, `GetObject` from the access point, copy from a bucket to an access point, and copy within one access point succeeded. The denial happens before ONTAP: the ONTAP audit log has no record of it. `GetObject` followed by `PutObject` (multipart for large files) matched on SHA-256 for two files. Earlier successes in the same direction are in CloudTrail on 2026-12-06 and 2026-12-08, so the behavior changed between those dates and 12-21. The Hub states that the cause and any later change are unknown. A re-run in the Client Access Patterns repository on 2027-01-01 (same Region and file system generation, one internet-origin access point, a 64 MiB object, each operation once) returned `AccessDenied` again for `CopyObject` and for `aws s3 cp` (`UploadPartCopy`), while `get-object` and the copy from a bucket to the access point succeeded. Its 2026-11-27 success did not reproduce. That run did not try `GetObject` followed by `PutObject`. ([re-run record](https://github.com/Yoshiki0705/FSx-for-ONTAP-S3AccessPoints-Client-Access-Patterns/blob/main/benchmarks/records/2027-01-01-ap-to-bucket-copy-recheck.en.md); [Hub note, Japanese](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/access-point-to-bucket-copy-denied.md))
 
 Two consequences for this page. First, the copy examples below describe what AWS documents, not what works in that environment on 2026-12-21. Second, the Hub's self-check (read with `get-object`, try `copy-object`, fall back to `put-object`, compare SHA-256) is the first step before building Pattern B. Whether the copy works in your account and Region today has not been re-checked by this repository.
 
@@ -254,7 +254,7 @@ flowchart TD
 
 **Does server-side copy remove the need for scheduling?** No. The access point emits no event, so something must start each copy.
 
-**Does server-side copy from an access point to a bucket work today?** AWS documents it. The Hub measured 403 on 2026-12-21 and has not recorded a later change. Run the self-check in your account.
+**Does server-side copy from an access point to a bucket work today?** AWS documents it. The Hub measured 403 on 2026-12-21, and a re-run on 2027-01-01 in the Client Access Patterns repository returned 403 again (one environment, each operation once). Run the self-check in your account.
 
 **Can I use `aws s3 mv` to drain the audit volume?** It deletes the source after copying. On the audit volume, use `cp` and let ONTAP rotation manage space.
 
@@ -271,7 +271,7 @@ flowchart TD
 | Item | Reason |
 |------|--------|
 | Running any pattern in this repository's own environment | This page maps measurements made in the Hub and a sibling repository; this repository ran none of them (time) |
-| Whether the 403 on copy from an access point still occurs | No record after 2026-12-21; needs a file system to re-run the self-check (time) |
+| Whether the 403 on copy from an access point still occurs after 2027-01-01, and in other accounts, Regions and generations | Both records are one file system in `ap-northeast-1`; needs a file system in the other configuration to re-run the self-check (time) |
 | Server-side copy across accounts and Regions | Same-Region copy only is documented; the Hub's tests used one account (out of scope) |
 | Cross-Region reads from a SnapMirror destination through an access point | Not measured by the sibling repository (budget) |
 | Price comparison of A and B | Depends on volume of audit data; not measured (time) |
@@ -296,6 +296,7 @@ Read on 2027-01-01:
 
 Read on 2027-01-01, from `origin/main` of each repository. These are in Japanese except where noted.
 
+- Client Access Patterns, [re-run of copy from an access point](https://github.com/Yoshiki0705/FSx-for-ONTAP-S3AccessPoints-Client-Access-Patterns/blob/main/benchmarks/records/2027-01-01-ap-to-bucket-copy-recheck.en.md) (measured 2027-01-01)
 - Hub, [copy from an access point returned 403](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/access-point-to-bucket-copy-denied.md) (measured 2026-12-21)
 - Hub, [where server-side copy is and is not used](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/s3-access-points-server-side-copy-use-cases.md) (measured 2026-11-24)
 - Hub, [clone and access point attach time](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/a-console-clone-attaches-s3-access-points-in-minutes.md) (measured 2026-11-22 and 2026-12-20)

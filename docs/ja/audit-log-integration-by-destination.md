@@ -10,7 +10,7 @@
 
 **結論**: ファイルアクセス監査ログは、既定では S3 Access Points 経由の直接読み取りのままにします。次の 3 つは、具体的な要件があるときだけ足します。
 
-1. **標準 S3 バケットへのコピー**: FSx for ONTAP の S3 Access Points が対応しないバケットの機能（イベント通知、バージョニング、Object Lock、ライフサイクル）や、別アカウントの集約バケットが必要なとき。AWS はアクセスポイントからバケットへのサーバーサイドコピーを記載していますが、**Hub は 2026-12-21 に試した 9 条件のすべてで `403 AccessDenied` を測定しました**。再試験でコピーが通ると分かるまでは、`GetObject` で読み、`PutObject` で書くコピー処理として設計します。
+1. **標準 S3 バケットへのコピー**: FSx for ONTAP の S3 Access Points が対応しないバケットの機能（イベント通知、バージョニング、Object Lock、ライフサイクル）や、別アカウントの集約バケットが必要なとき。AWS はアクセスポイントからバケットへのサーバーサイドコピーを記載していますが、**Hub は 2026-12-21 に試した 9 条件のすべてで `403 AccessDenied` を測定し、2027-01-01 の再実行も再び 403 でした**。再試験でコピーが通ると分かるまでは、`GetObject` で読み、`PutObject` で書くコピー処理として設計します。
 2. **スナップショットから作った FlexClone と、専用のアクセスポイント**: 本番の監査ボリュームと本番のアクセスポイントに触れずに、本番規模の監査データでパイプラインの再処理、バックフィル、試験をしたいとき。Hub は、FSx API でクローンの作成からアクセスポイントのアタッチまでが約 62〜71 秒だったと測定しています。
 3. **SnapMirror 宛先ボリュームと、専用のアクセスポイント**: 収集をレプリカから読ませたいとき。姉妹リポジトリが、マウントした宛先ボリュームを SnapMirror の稼働中にアクセスポイント経由で読めることを測定しています。レプリケーション遅延は、パイプラインの鮮度の指標にできます。
 
@@ -80,7 +80,7 @@ flowchart LR
 
 ### Hub の測定結果
 
-2026-12-21、`ap-northeast-1` の第 1 世代 `SINGLE_AZ_1`（ONTAP 9.19.1P4D3）で、アクセスポイントをコピー元、同じリージョンの標準バケットをコピー先とする `CopyObject`、`UploadPartCopy`、`aws s3 cp` は、試した 9 条件（Internet 起点と VPC 起点、UNIX と Windows の ID、複数のコピーのパラメータ）のすべてで `403 AccessDenied` になりました。同じ日に、アクセスポイントからの `GetObject`、バケットからアクセスポイントへのコピー、同じアクセスポイントの中のコピーは成功しました。拒否は ONTAP より手前で起き、ONTAP の監査ログには記録がありません。`GetObject` のあとに `PutObject`（大きいファイルはマルチパート）を行う方法は、2 ファイルで SHA-256 が一致しました。同じ向きの成功は 2026-12-06 と 2026-12-08 の CloudTrail にあり、その日から 12-21 の間に挙動が変わっています。原因と、その後の変化は不明と、Hub は書いています（[ノート](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/access-point-to-bucket-copy-denied.md)）。
+2026-12-21、`ap-northeast-1` の第 1 世代 `SINGLE_AZ_1`（ONTAP 9.19.1P4D3）で、アクセスポイントをコピー元、同じリージョンの標準バケットをコピー先とする `CopyObject`、`UploadPartCopy`、`aws s3 cp` は、試した 9 条件（Internet 起点と VPC 起点、UNIX と Windows の ID、複数のコピーのパラメータ）のすべてで `403 AccessDenied` になりました。同じ日に、アクセスポイントからの `GetObject`、バケットからアクセスポイントへのコピー、同じアクセスポイントの中のコピーは成功しました。拒否は ONTAP より手前で起き、ONTAP の監査ログには記録がありません。`GetObject` のあとに `PutObject`（大きいファイルはマルチパート）を行う方法は、2 ファイルで SHA-256 が一致しました。同じ向きの成功は 2026-12-06 と 2026-12-08 の CloudTrail にあり、その日から 12-21 の間に挙動が変わっています。原因と、その後の変化は不明と、Hub は書いています。2027-01-01 に Client Access Patterns リポジトリで再実行したところ（同じリージョンと世代のファイルシステム、Internet 起点のアクセスポイント 1 つ、64 MiB のオブジェクト、各操作 1 回）、`CopyObject` と `aws s3 cp`（`UploadPartCopy`）は再び `AccessDenied` になり、`get-object` とバケットからアクセスポイントへのコピーは成功しました。2026-11-27 の成功は再現しませんでした。この再実行は、`GetObject` のあとに `PutObject` を行う方法を試していません（[再実行の記録](https://github.com/Yoshiki0705/FSx-for-ONTAP-S3AccessPoints-Client-Access-Patterns/blob/main/benchmarks/records/2027-01-01-ap-to-bucket-copy-recheck.md)、[Hub のノート](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/access-point-to-bucket-copy-denied.md)）。
 
 このページへの影響は 2 つです。1 つ目に、以下のコピーの例は AWS が記載している内容で、2026-12-21 のその環境で動いた内容ではありません。2 つ目に、Hub の自環境での確認手順（`get-object` で読み、`copy-object` を試し、403 なら `put-object` を使い、SHA-256 を比べる）を、パターン B を作る前の最初の手順にします。今のアカウントとリージョンでコピーが通るかどうかは、このリポジトリでは再確認していません。
 
@@ -254,7 +254,7 @@ flowchart TD
 
 **サーバーサイドコピーで、スケジュール起動は不要になりますか。** 不要にはなりません。アクセスポイントはイベントを出さないため、コピーごとに何かが起動する必要があります。
 
-**アクセスポイントからバケットへのサーバーサイドコピーは、今動きますか。** AWS は記載しています。Hub は 2026-12-21 に 403 を測定し、その後の変化は記録していません。自分のアカウントで確認手順を実行してください。
+**アクセスポイントからバケットへのサーバーサイドコピーは、今動きますか。** AWS は記載しています。Hub は 2026-12-21 に 403 を測定し、2027-01-01 に Client Access Patterns リポジトリでの再実行も 403 でした（1 つの環境、各操作 1 回）。自分のアカウントで確認手順を実行してください。
 
 **`aws s3 mv` で監査ボリュームを空にできますか。** コピー後にコピー元を削除します。監査ボリュームでは `cp` を使い、容量の管理は ONTAP のローテーションに任せます。
 
@@ -271,7 +271,7 @@ flowchart TD
 | 項目 | 理由 |
 |------|------|
 | このリポジトリ自身の環境での各パターンの実行 | このページは Hub と姉妹リポジトリの測定を対応づけたもので、このリポジトリでは実行していない（時間） |
-| アクセスポイントからのコピーの 403 が今も起きるか | 2026-12-21 より後の記録がない。確認手順を再実行するファイルシステムが必要（時間） |
+| 2027-01-01 より後にアクセスポイントからのコピーの 403 が起きるか、ほかのアカウント・リージョン・世代で起きるか | どちらの記録も `ap-northeast-1` の 1 つのファイルシステム。ほかの構成のファイルシステムで確認手順を再実行する必要がある（時間） |
 | アカウントやリージョンをまたぐサーバーサイドコピー | 記載があるのは同一リージョンのコピーだけで、Hub の試験は 1 アカウント（範囲外） |
 | SnapMirror 宛先をアクセスポイント経由でリージョンをまたいで読むこと | 姉妹リポジトリが測っていない（予算） |
 | A と B の価格比較 | 監査データの量に依存し、測っていない（時間） |
@@ -296,6 +296,7 @@ flowchart TD
 
 各リポジトリの `origin/main` から 2027-01-01 に読みました。
 
+- Client Access Patterns、[アクセスポイントからのコピーの再実行](https://github.com/Yoshiki0705/FSx-for-ONTAP-S3AccessPoints-Client-Access-Patterns/blob/main/benchmarks/records/2027-01-01-ap-to-bucket-copy-recheck.md)（2027-01-01 測定）
 - Hub、[アクセスポイントからのコピーが 403 になった記録](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/access-point-to-bucket-copy-denied.md)（2026-12-21 測定）
 - Hub、[サーバー側コピーを使う用途と使わない用途](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/s3-access-points-server-side-copy-use-cases.md)（2026-11-24 測定）
 - Hub、[クローンとアクセスポイントのアタッチ時間](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/a-console-clone-attaches-s3-access-points-in-minutes.md)（2026-11-22 と 2026-12-20 測定）
