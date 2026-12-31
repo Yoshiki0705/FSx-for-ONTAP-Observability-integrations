@@ -127,9 +127,10 @@ response = s3_client.list_objects_v2(
 | S3 Event Notifications | ❌ | Lambda 直接トリガー不可 | EventBridge Rule 経由 |
 | Object Lifecycle | ❌ | 自動削除/移行不可 | カスタム Lambda で定期削除 |
 | Object Versioning | ❌ | バージョン管理不可 | DynamoDB でバージョン追跡 |
-| Presigned URL | ❌ | 時限共有不可 | 通常 S3 にコピー + Presign |
 | SSE-KMS | ❌ | カスタム KMS 不可 | FSx ボリュームレベル KMS で暗号化 |
-| PutObject > 5GB | ❌ | 大ファイル書き込み不可 | Multipart Upload (5GB 以内) |
+| 1 オブジェクト 50 GiB 超のアップロード | ❌ | それより大きいオブジェクトは書き込み不可 | 50 GiB までは Multipart Upload。ダウンロードはそれより大きくても可能 |
+
+Presigned URL は、AWS の[アクセスポイント互換性の表](https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/access-points-for-fsxn-object-api-support.html)で `Presign: Supported` です（2027-01-01 に確認）。このページの以前の版は、非対応と書いていました。
 
 ---
 
@@ -221,7 +222,6 @@ aws s3control get-access-point-policy --account-id <account> --name <ap-name>
 | ListObjectsV2 レイテンシ | 10〜5,000 オブジェクトでネイティブ S3 比 1.3〜1.4 倍（2026-08-05 実測）。5,000 件超は未測定 | この規模では対策不要。大規模ディレクトリではファイル統合とキー空間のパーティション化 — 下記の補足を参照 |
 | SSE-FSX 暗号化のみ | SSE-S3, SSE-KMS, SSE-C 非対応 | デフォルト SSE-FSX を使用（透過的、AWS KMS 管理） |
 | Object Versioning 非対応 | S3 バージョニング不可 | ONTAP Snapshot でポイントインタイムリカバリ |
-| Presigned URL: 公式非対応 | 実際には動作するが保証なし | 非クリティカルパスのみ使用、IAM ベースアクセスを推奨 |
 | ONTAP 9.17.1+ 必須 | S3 Access Points の最小バージョン | デプロイ前に FSx ファイルシステムの ONTAP バージョンを確認 |
 
 プラットフォーム固有の互換性（Athena, Glue, EMR, Databricks, Snowflake, Bedrock）を含む完全なマトリクスは[完全版ドキュメント](https://github.com/Yoshiki0705/FSx-for-ONTAP-Lakehouse-Integrations/blob/main/docs/en/compatibility-matrix.md)を参照。
