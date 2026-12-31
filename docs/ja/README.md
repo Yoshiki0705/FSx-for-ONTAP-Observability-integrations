@@ -216,6 +216,7 @@ EMS / FPolicy ハンドラを提供する 9 ベンダーは共通の実装を共
 
 - [アーキテクチャ](architecture.md)
 - [アーキテクチャ進化: CloudWatch Logs Syslog VPCE による管理監査ログ配信](architecture-evolution-syslog-vpce.md)
+- [連携先別の監査ログ連携: S3 Access Points、サーバーサイドコピー、スナップショット、FlexClone](audit-log-integration-by-destination.md)
 - [イベントソースガイド](event-sources.md)
 - [正規化イベントスキーマ](normalized-event-schema.md)
 - [FSx for ONTAP S3 Access Points 仕様書](s3ap-fsxn-specification.md)

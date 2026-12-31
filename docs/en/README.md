@@ -218,6 +218,7 @@ English and Japanese indexes always list the same set.
 
 - [Architecture](architecture.md)
 - [Architecture Evolution: Admin Audit Log Delivery via CloudWatch Logs Syslog VPCE](architecture-evolution-syslog-vpce.md)
+- [Audit Log Integration by Destination: S3 Access Points, Server-Side Copy, Snapshots and FlexClone](audit-log-integration-by-destination.md)
 - [Event Sources Guide](event-sources.md)
 - [Normalized Event Schema](normalized-event-schema.md)
 - [FSx for ONTAP S3 Access Points Specification](s3ap-fsxn-specification.md)
