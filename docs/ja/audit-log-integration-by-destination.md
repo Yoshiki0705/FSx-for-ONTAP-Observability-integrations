@@ -2,7 +2,7 @@
 
 🌐 **日本語**（このページ） | [English](../en/audit-log-integration-by-destination.md)
 
-> **確認日**: AWS の一次情報は 2027-01-01 に読みました（一覧は末尾）。AWS の挙動に関する記述は、そのページに基づきます。このリポジトリで実行していないものは「未実行」と書きます。
+> **確認日**: AWS の一次情報と、[Adoption Playbook](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook)（Hub）とその姉妹リポジトリの記録を、2027-01-01 に読みました（一覧は末尾）。各記述は、AWS ドキュメントに基づくか、誰かの実測に基づくかを示します。
 
 ## エグゼクティブサマリ
 
@@ -10,11 +10,11 @@
 
 **結論**: ファイルアクセス監査ログは、既定では S3 Access Points 経由の直接読み取りのままにします。次の 3 つは、具体的な要件があるときだけ足します。
 
-1. **標準 S3 バケットへのサーバーサイドコピー**: FSx for ONTAP の S3 Access Points が対応しないバケットの機能（イベント通知、バージョニング、Object Lock、ライフサイクル）や、別アカウントの集約バケットが必要なとき。
-2. **スナップショットから作った FlexClone と、専用のアクセスポイント**: 本番の監査ボリュームと本番のアクセスポイントに触れずに、本番規模の監査データでパイプラインの再処理、バックフィル、試験をしたいとき。
-3. **SnapMirror 宛先ボリュームと、専用のアクセスポイント**: 収集をレプリカ（別のファイルシステム、または別リージョン）から読ませ、レプリケーション遅延をパイプラインの鮮度の指標にしたいとき。
+1. **標準 S3 バケットへのコピー**: FSx for ONTAP の S3 Access Points が対応しないバケットの機能（イベント通知、バージョニング、Object Lock、ライフサイクル）や、別アカウントの集約バケットが必要なとき。AWS はアクセスポイントからバケットへのサーバーサイドコピーを記載していますが、**Hub は 2026-12-21 に試した 9 条件のすべてで `403 AccessDenied` を測定しました**。再試験でコピーが通ると分かるまでは、`GetObject` で読み、`PutObject` で書くコピー処理として設計します。
+2. **スナップショットから作った FlexClone と、専用のアクセスポイント**: 本番の監査ボリュームと本番のアクセスポイントに触れずに、本番規模の監査データでパイプラインの再処理、バックフィル、試験をしたいとき。Hub は、FSx API でクローンの作成からアクセスポイントのアタッチまでが約 62〜71 秒だったと測定しています。
+3. **SnapMirror 宛先ボリュームと、専用のアクセスポイント**: 収集をレプリカから読ませたいとき。姉妹リポジトリが、マウントした宛先ボリュームを SnapMirror の稼働中にアクセスポイント経由で読めることを測定しています。レプリケーション遅延は、パイプラインの鮮度の指標にできます。
 
-3 つとも AWS のドキュメントに記載があります。このリポジトリではまだどれも実行していません。実測済みなのは、直接読み取り（パターン A）とレイクハウス経路です（「この文書が扱わないことと理由」の節を参照）。
+これらの結果は、このリポジトリの実行ではなく、Hub と姉妹リポジトリの記録です。設計を変えるのは、コピーの 403 です。パターン B を参照してください。
 
 ## この文書で判断できること
 
@@ -31,7 +31,7 @@
 | 2 | 管理者操作の監査ログ | CloudWatch Logs の VPC エンドポイントへ syslog | CloudWatch Logs | 検証中（[ページ](architecture-evolution-syslog-vpce.md)）（パターン D） |
 | 3 | EMS イベント | Amazon API Gateway への Webhook、または Amazon EventBridge | Lambda、のちにベンダー | 実測済み（[ページ](ems-detection-capabilities.md)） |
 | 4 | FPolicy イベント | Amazon ECS Fargate タスクへ TCP、Amazon SQS | Lambda、のちにベンダー | 実測済み（[ページ](fpolicy-operational-guide.md)） |
-| 5 | データ保護のコントロールプレーン（スナップショット、クローン、SnapMirror の変更） | AWS CloudTrail に記録される Amazon FSx API 呼び出し | CloudTrail、のち Amazon EventBridge | 未実行（パターン C4） |
+| 5 | データ保護のコントロールプレーン（スナップショット、クローン、SnapMirror の変更） | AWS CloudTrail に記録される Amazon FSx API 呼び出し | CloudTrail、のち Amazon EventBridge | クローン作成の CloudTrail 記録は Hub が観測済み。通知は未実行（パターン C4） |
 
 ソース 3 と 4 は、このページで変わりません。ソース 5 は、それらの操作を FSx API で行えるようになったため、範囲に加えました。
 
@@ -50,7 +50,7 @@ flowchart LR
   AV -- "アクセスポイント A" --> L1["Lambda ポーラー"]
   CLONE -- "アクセスポイント C1" --> L2["再処理・試験パイプライン"]
   DP -- "アクセスポイント C3" --> L3["Lambda ポーラー (レプリカ)"]
-  AV -- "CopyObject / UploadPartCopy" --> B["標準 S3 バケット"]
+  AV -- "GetObject + PutObject<br/>(CopyObject は 403)" --> B["標準 S3 バケット"]
   B -- "バケットのイベント" --> L4["Lambda または Firehose"]
   L1 --> CWL["CloudWatch Logs"]
   L1 --> SAAS["SaaS 基盤"]
@@ -78,6 +78,12 @@ flowchart LR
 
 ## パターン B: 標準 S3 バケットへのサーバーサイドコピー
 
+### Hub の測定結果
+
+2026-12-21、`ap-northeast-1` の第 1 世代 `SINGLE_AZ_1`（ONTAP 9.19.1P4D3）で、アクセスポイントをコピー元、同じリージョンの標準バケットをコピー先とする `CopyObject`、`UploadPartCopy`、`aws s3 cp` は、試した 9 条件（Internet 起点と VPC 起点、UNIX と Windows の ID、複数のコピーのパラメータ）のすべてで `403 AccessDenied` になりました。同じ日に、アクセスポイントからの `GetObject`、バケットからアクセスポイントへのコピー、同じアクセスポイントの中のコピーは成功しました。拒否は ONTAP より手前で起き、ONTAP の監査ログには記録がありません。`GetObject` のあとに `PutObject`（大きいファイルはマルチパート）を行う方法は、2 ファイルで SHA-256 が一致しました。同じ向きの成功は 2026-12-06 と 2026-12-08 の CloudTrail にあり、その日から 12-21 の間に挙動が変わっています。原因と、その後の変化は不明と、Hub は書いています（[ノート](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/access-point-to-bucket-copy-denied.md)）。
+
+このページへの影響は 2 つです。1 つ目に、以下のコピーの例は AWS が記載している内容で、2026-12-21 のその環境で動いた内容ではありません。2 つ目に、Hub の自環境での確認手順（`get-object` で読み、`copy-object` を試し、403 なら `put-object` を使い、SHA-256 を比べる）を、パターン B を作る前の最初の手順にします。今のアカウントとリージョンでコピーが通るかどうかは、このリポジトリでは再確認していません。
+
 ### AWS ドキュメントの記載
 
 FSx for ONTAP ボリュームに付けたアクセスポイントに対して、`CopyObject` と `UploadPartCopy` を、同一 AWS リージョン内で 3 方向に使えます。標準バケットからアクセスポイントへ、アクセスポイントから標準バケットへ、FSx ボリュームに付けた 2 つのアクセスポイントの間（FSx for ONTAP と FSx for OpenZFS の間を含む）です。アカウントをまたぐコピーも使えます（[Copying objects](https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/access-points-for-fsxn-object-api-support.html)）。
@@ -86,6 +92,8 @@ FSx for ONTAP ボリュームに付けたアクセスポイントに対して、
 - コピー先がバケットのとき、リクエストで指定した暗号化、またはバケットの既定の暗号化が使われます。
 - `aws s3 cp` は大きなファイルに `UploadPartCopy` を使うため、5 GB を超えるファイルも扱えます。`aws s3 mv` はコピーしたあと、**ボリューム上のコピー元を削除します**。
 - アクセスポイント経由のアップロードは、1 オブジェクトあたり 50 GiB までです。ダウンロードはそれより大きくても可能です。
+
+403 より前の Hub の測定（2026-11-24、各 1 回）では、さらに 4 つの制約が分かっています。コピーされるのは中身だけで（所有者、パーミッション、更新時刻は引き継がれません）、1 回の `CopyObject` は 5 GiB まで（それより大きいファイルは `UploadPartCopy`）、50 GiB を超えるファイルはアクセスポイント経由でボリュームへ書けず、S3 Glacier Flexible Retrieval と Deep Archive のオブジェクトは先にバケット側で復元が要ります（[ノート](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/s3-access-points-server-side-copy-use-cases.md)）。
 
 ```bash
 # Copy one rotated audit file from the access point alias to a standard bucket.
@@ -99,6 +107,7 @@ aws s3 cp \
 
 | 観点 | 標準バケットへコピーした場合の影響 |
 |------|------------------------------------|
+| 直接読める読み手 | コピー不要: Amazon Athena、AWS Glue、Amazon Bedrock Knowledge Bases はアクセスポイントを直接読めます。コピーすると正本が 2 か所になります。 |
 | イベント駆動の処理 | 追加: バケットでは S3 イベント通知と EventBridge が使えます。ただしアクセスポイントはイベントを出さないため、コピー自体は自分のコードがスケジュールで起動します。 |
 | バージョニング、Object Lock、ライフサイクル | 追加: アクセスポイントは対応しませんが、バケットは対応します。 |
 | 集約バケット、別アカウントのバケット | 追加: アカウントをまたぐコピーに対応します。 |
@@ -113,7 +122,7 @@ aws s3 cp \
 ### 設計の概略
 
 1. EventBridge Scheduler がコピー用の Lambda 関数を起動します。
-2. 関数はアクセスポイントを一覧し、オブジェクト単位の台帳（`shared/python/object_ledger.py`）に未記録のローテート済みファイルを選び、アクセスポイントのエイリアスをコピー元にして `CopyObject` または `UploadPartCopy` を呼びます。ファイルの中身は関数を通りません。
+2. 関数はアクセスポイントを一覧し、オブジェクト単位の台帳（`shared/python/object_ledger.py`）に未記録のローテート済みファイルを選んで、コピーします。サーバーサイドコピーが使える間は、アクセスポイントのエイリアスをコピー元にして `CopyObject` または `UploadPartCopy` を呼び、ファイルの中身は関数を通りません。コピーが 403 になる間は、`GetObject` で読み、`PutObject`（大きいファイルはマルチパート）で書きます。この場合は中身が関数を通るため、Lambda のメモリと実行時間の上限が適用されます。
 3. バケットのイベント通知が、既存の解析・送信処理、または[レイクハウス長期保管](lakehouse-long-term-retention.md)の経路を起動します。
 
 > **信頼性に関する補足**: 監査ボリュームが満杯になると、ONTAP は最も古いローテート済みファイルを削除します（[ONTAP 監査設定ガイド](ontap-audit-setup.md)を参照）。コピーの間隔は、ボリュームが満杯になるまでの時間より短くします。そうしないと、コピーする前にファイルが失われます。
@@ -145,7 +154,12 @@ aws s3 cp \
 
 本番の監査ボリューム、本番のアクセスポイント、本番のチェックポイントには触れません。スナップショットは固定されているため、2 回の実行（たとえば 2 つのパーサーの版、または 2 つの連携先）は同一の入力を読みます。パターン A と同じ理由で、クローン内の `audit.evtx` のコピーは読みません。
 
-クローンにアクセスポイントを付けられるかどうかは、**読んだページに明記がありません**。AWS はクローンを通常のボリュームと同じように管理できると述べており、付けるための要件として明記されているのは、マウント済みであることだけです。1 回実行して確かめるまでは、仮説として扱います（導入手順を参照）。
+クローンにアクセスポイントを付けられることは、AWS のドキュメントに記載がありません。Hub が測定しています（[ノート](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/a-console-clone-attaches-s3-access-points-in-minutes.md)）。環境は `ap-northeast-1`、第 1 世代 `SINGLE_AZ_1`、128 MBps、親ボリュームは約 1 GiB です。
+
+- コンソールで「既存のボリュームからクローン」と「S3 アクセス: 有効」を選ぶと、1 回の操作で両方が作られます。CloudTrail には `cloneConfiguration.parentVolumeId` を持つ `CreateVolume` と、その 1 秒後の `CreateAndAttachS3AccessPoint` が残ります。
+- SDK では、`CreateVolume` の直後にアクセスポイントを付けた場合、`CreateVolume` から `AVAILABLE` までが 62.3〜70.9 秒でした（3 回）。クローンが `CREATED` になってから付けた場合は、合計 68.5〜70.6 秒でした（3 回）。コンソールの 1 回は約 93 秒でした。
+- クローンを ONTAP CLI や REST API で作ると、ボリュームが FSx API に現れるまで数百秒から千秒を超える時間がかかりました。クローンは FSx API かコンソールで作ります。
+- NTFS ボリュームのクローンには、アクセスポイント用の Windows ユーザーが必要です。
 
 > **試験に関する補足**: 試験結果ごとに、スナップショット名を記録します。2 つのパーサーや 2 つの連携先の結果を比べられるのは、同じスナップショットを読んだ場合だけです。
 
@@ -157,9 +171,11 @@ aws s3 cp \
 
 ### C3: SnapMirror 宛先からの読み取り
 
-DP ボリュームは、SnapMirror の読み取り専用の宛先です。AWS は、アクセスポイントを付ける前に DP ボリュームもマウントされている必要があると述べており、付けられることがうかがえます（[トラブルシューティング](https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/troubleshooting-access-points-for-fsxn.html)）。アクセスポイントはそのボリュームと同じリージョンに作る必要があるため、別リージョンの宛先には、そのリージョンで別のアクセスポイントと別の収集処理を用意します。
+DP ボリュームは、SnapMirror の読み取り専用の宛先です。AWS は、アクセスポイントを付ける前に DP ボリュームがマウントされている必要があると述べています（[トラブルシューティング](https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/troubleshooting-access-points-for-fsxn.html)）。姉妹リポジトリが、ONTAP 9.18.1P5 の同一リージョン内でこれを測定しています。ONTAP でマウントした宛先ボリュームにアクセスポイントが付き、SnapMirror の転送が続く間も読め、書き込みは拒否されました。注意点が 2 つあります。FSx API（`UpdateVolume`）で DP ボリュームに指定したジャンクションパスは、200 を返したまま黙って捨てられました。ONTAP でマウントし、`DescribeVolumes` で読み直します。また、宛先のスナップショットから作ったクローンにもアクセスポイントが付いて書き込めますが、そのスナップショットの時点で固定されます（[記録](https://github.com/Yoshiki0705/FSx-for-ONTAP-Lakehouse-Integrations/blob/main/docs/en/s3ap-flexcache-snapmirror-considerations.md)、英語。Hub の要約は日本語）。
 
-`DescribeSnapmirrorRelationships` は `Healthy` と `LagTimeInMinutes` を返します。これらをメトリクスとして発行すれば、レプリカがコピー元より何分遅れているかという鮮度の値を収集処理に与えられます。これは設計の提案で、実装済みの機能ではありません。DP ボリュームをアクセスポイント経由で読むことは、ここでは実行していません。
+アクセスポイントはそのボリュームと同じリージョンに作る必要があるため、別リージョンの宛先には、そのリージョンで別のアクセスポイントと別の収集処理を用意します。リージョンをまたぐ読み取りは測定されていません。
+
+`DescribeSnapmirrorRelationships` は `Healthy` と `LagTimeInMinutes` を返します。これらをメトリクスとして発行すれば、レプリカがコピー元より何分遅れているかという鮮度の値を収集処理に与えられます。これは設計の提案で、実装済みの機能ではありません。
 
 > **ネットワークに関する補足**: アクセスポイントは 1 つの VPC に限定できます。限定されたアクセスポイントを読む収集処理は、その VPC の中で動かす必要があります。
 
@@ -220,6 +236,7 @@ flowchart TD
 |----------|------|------|
 | コピーの間隔が、ボリュームが満杯になるまでの時間より長い | コピー前に最も古いローテート済みファイルが削除される | 監査ボリュームの使用率にアラームを設定し、間隔を短くする |
 | 大きなファイルのコピーが途中で失敗する | バケットに不完全なオブジェクトが残る | `aws s3 cp` 経由の `UploadPartCopy` を使い、台帳へ記録する前にサイズを比べる |
+| アクセスポイントからのサーバーサイドコピーが 403 になる | パターン B のコピー処理が止まる | `GetObject` と `PutObject` に切り替える。403 の件数にアラームを設定し、のちに直ったことに気づけるようにする |
 | アクセスポイントが `MISCONFIGURED` になる | 読み取りが失敗する | AWS は、ファイルシステム ID を解決できないとき、またはボリュームがオフラインかアンマウントのときに起き、解消すると自動で戻ると述べています。この状態にアラームを設定する |
 | クローンが残る | 親とスナップショットを削除できない。ボリュームのクォータを消費する | クローンに所有者と期限をタグ付けし、定期的に削除する |
 | SnapMirror の遅延が伸びる | レプリカの収集処理が古いデータを読む | `LagTimeInMinutes` と `Healthy` にアラームを設定する |
@@ -228,14 +245,16 @@ flowchart TD
 ## 導入手順
 
 1. 連携先に対してパターン A を動かします。実測済みの基準です。
-2. バケットの機能が必要なら、1 つの SVM でパターン B を 1 日動かし、コピー元とバケットのファイル一覧、サイズ、ハッシュを比べます。
-3. パターン C1 に頼る前に、スナップショット 1 つ、クローン 1 つ、クローン上のアクセスポイント 1 つを作り、ローテート済みファイルを 1 つ読みます。結果を記録します。
-4. パターン C3 に頼る前に、SnapMirror 宛先ボリュームで同じことをします。
-5. 手動の実行が成功したら、スナップショットとリレーションシップを CloudFormation で定義します。
+2. バケットの機能が必要なら、Hub の確認手順（`get-object`、`copy-object`、コピーが 403 なら `put-object`）を自分のアカウントで実行します。そのうえで 1 つの SVM でパターン B を 1 日動かし、コピー元とバケットのファイル一覧、サイズ、ハッシュを比べます。
+3. パターン C1 では、FSx API かコンソールでクローンを作り、アクセスポイントを付け、ローテート済みファイルを 1 つ読みます。Hub の測定は 1 つのファイルシステムです。自分の環境で確かめます。
+4. パターン C3 では、ONTAP で SnapMirror 宛先をマウントし、アクセスポイントを付け、転送が動いている間にローテート済みファイルを 1 つ読みます。
+5. 手動の実行が成功したら、スナップショット、クローン、リレーションシップを CloudFormation で定義します。
 
 ## よくある質問
 
 **サーバーサイドコピーで、スケジュール起動は不要になりますか。** 不要にはなりません。アクセスポイントはイベントを出さないため、コピーごとに何かが起動する必要があります。
+
+**アクセスポイントからバケットへのサーバーサイドコピーは、今動きますか。** AWS は記載しています。Hub は 2026-12-21 に 403 を測定し、その後の変化は記録していません。自分のアカウントで確認手順を実行してください。
 
 **`aws s3 mv` で監査ボリュームを空にできますか。** コピー後にコピー元を削除します。監査ボリュームでは `cp` を使い、容量の管理は ONTAP のローテーションに任せます。
 
@@ -243,16 +262,19 @@ flowchart TD
 
 **クローンは S3 アクセスポイント使用時のボリューム数の上限に数えられますか。** Quotas のページはボリュームを数え、クローンはボリュームです。ページはクローンを別に挙げていません。
 
+**クローンや SnapMirror 宛先にアクセスポイントを付けられますか。** Hub と姉妹リポジトリの測定では付けられました（各 1 つのファイルシステム）。宛先は ONTAP でマウントする必要があります。
+
 **これらのリソースで、収集経路の選択は変わりますか。** 変わりません。その判断は Hub にあり、このページはそのあとから始まります。
 
 ## この文書が扱わないことと理由
 
 | 項目 | 理由 |
 |------|------|
-| パターン B の実行 | FSx for ONTAP ファイルシステムとコピー処理が必要で、まだ実行していない（時間） |
-| パターン C1 と C3 の実行 | 課金されるファイルシステムが必要で、C3 は 2 つ目のファイルシステムも必要（予算） |
+| このリポジトリ自身の環境での各パターンの実行 | このページは Hub と姉妹リポジトリの測定を対応づけたもので、このリポジトリでは実行していない（時間） |
+| アクセスポイントからのコピーの 403 が今も起きるか | 2026-12-21 より後の記録がない。確認手順を再実行するファイルシステムが必要（時間） |
+| アカウントやリージョンをまたぐサーバーサイドコピー | 記載があるのは同一リージョンのコピーだけで、Hub の試験は 1 アカウント（範囲外） |
+| SnapMirror 宛先をアクセスポイント経由でリージョンをまたいで読むこと | 姉妹リポジトリが測っていない（予算） |
 | A と B の価格比較 | 監査データの量に依存し、測っていない（時間） |
-| サーバーサイドコピーの転送速度 | 読んだページに記載がなく、測っていない（時間） |
 | アクセスポイントの CloudFormation リソース | 読んだページでは確認していない（時間） |
 | 連携先としての Amazon OpenSearch Service と Amazon Security Lake | このリポジトリに連携がない（範囲外） |
 
@@ -269,6 +291,15 @@ flowchart TD
 - [DescribeSnapmirrorRelationships](https://docs.aws.amazon.com/fsx/latest/APIReference/API_DescribeSnapmirrorRelationships.html) と [CreateCloneConfiguration](https://docs.aws.amazon.com/fsx/latest/APIReference/API_CreateCloneConfiguration.html)
 - [FSx の CloudTrail ログ](https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/logging-using-cloudtrail-win.html)
 - [CloudWatch Logs の syslog 取り込み](https://aws.amazon.com/about-aws/whats-new/2026/06/amazon-cloudwatch-syslog-ingestion/)
+
+## 読んだ Hub と姉妹リポジトリの記録
+
+各リポジトリの `origin/main` から 2027-01-01 に読みました。
+
+- Hub、[アクセスポイントからのコピーが 403 になった記録](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/access-point-to-bucket-copy-denied.md)（2026-12-21 測定）
+- Hub、[サーバー側コピーを使う用途と使わない用途](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/s3-access-points-server-side-copy-use-cases.md)（2026-11-24 測定）
+- Hub、[クローンとアクセスポイントのアタッチ時間](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/a-console-clone-attaches-s3-access-points-in-minutes.md)（2026-11-22 と 2026-12-20 測定）
+- Hub、[複製先を S3 API で読む](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/serving-a-replication-destination-over-s3.md)。[Lakehouse Integrations の記録](https://github.com/Yoshiki0705/FSx-for-ONTAP-Lakehouse-Integrations/blob/main/docs/en/s3ap-flexcache-snapmirror-considerations.md)（英語）を引いています
 
 ## 関連文書
 
