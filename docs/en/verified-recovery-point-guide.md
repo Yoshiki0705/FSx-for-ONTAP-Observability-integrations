@@ -76,7 +76,7 @@ The key design choice: **cleanup runs on every path**, success or failure. The S
 >
 > Since 2026-11-23, the Amazon FSx API (`CreateVolume` with `OntapConfiguration.CloneConfiguration`) can also create the clone. `ParentVolumeId` is required and `SnapshotId` is optional. If you omit it, ONTAP takes a new Snapshot of the parent and clones from it. In a measurement in another repository (2026-12-20, `ap-northeast-1`, first-generation `SINGLE_AZ_1`, 6 runs), a clone created through the Amazon FSx API appeared in `describe-volumes` as `CREATING` within 1.4 seconds of the request. With this route, the waits that correspond to `WaitForFsxSync` and `WaitForFsxDiscovery` may become unnecessary.
 >
-> The CloudFormation template in this guide (`shared/templates/restore-verification.yaml`) still uses the ONTAP REST API. Its Lambda functions embed their code in `ZipFile`, so they run with the AWS SDK bundled in the Lambda runtime. botocore has `CloneConfiguration` from 1.44.10 (released 2026-11-23). On 2027-01-01 in `ap-northeast-1`, Lambda functions created on python3.12, 3.13, and 3.14 all bundled botocore 1.43.127, which does not have it. The botocore pinned in this repository (1.43.111) does not have it either. To use this route from the template, the functions need boto3 1.44.10 or later, for example in a Lambda layer. The Python module (`shared/python/restore_verification.py`) has a route that creates the clone through the Amazon FSx API when you pass `clone_route="fsx_api"`. The default stays `ontap_rest`. This route resolves `StorageVirtualMachineId`, `ParentVolumeId`, and `SnapshotId` from the names, calls `CreateVolume`, and waits for `CREATED`. The AD pre-check uses the ONTAP REST API on both routes. When the SDK has no `CloneConfiguration`, the call fails before any request is sent. The route is covered by unit tests only and has not been run against a real file system (reason: time). In a 2026-11-29 record in another repository, the Step Functions integration with Amazon FSx did not accept `CloneConfiguration`, so the call would come from a Lambda function. The measurement record is in the [FSx-for-ONTAP-Adoption-Playbook note](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/a-console-clone-attaches-s3-access-points-in-minutes.md) (Japanese). The same record reports that a clone created on the ONTAP side took 1,177 seconds to appear in the Amazon FSx API in one observation in another repository, and had still not appeared at 1,258 seconds in another run. Neither figure has been re-measured in this repository.
+> The CloudFormation template in this guide (`shared/templates/restore-verification.yaml`) creates the clone with the ONTAP REST API by default. With the `CloneRoute` parameter set to `fsx_api`, it uses the Amazon FSx API instead ([Creating the Clone Through the Amazon FSx API](#creating-the-clone-through-the-amazon-fsx-api-cloneroutefsx_api)). Its Lambda functions embed their code in `ZipFile`, so they run with the AWS SDK bundled in the Lambda runtime. botocore has `CloneConfiguration` from 1.44.10 (released 2026-11-23). On 2027-01-01 in `ap-northeast-1`, Lambda functions created on python3.12, 3.13, and 3.14 all bundled botocore 1.43.127, which does not have it. The botocore pinned in this repository (1.43.111) does not have it either. So with `fsx_api`, the function that calls `CreateVolume` gets a Lambda layer with boto3 1.44.10 or later. The Python module (`shared/python/restore_verification.py`) has a route that creates the clone through the Amazon FSx API when you pass `clone_route="fsx_api"`. The default stays `ontap_rest`. This route resolves `StorageVirtualMachineId`, `ParentVolumeId`, and `SnapshotId` from the names, calls `CreateVolume`, and waits for `CREATED`. The AD pre-check uses the ONTAP REST API on both routes. When the SDK has no `CloneConfiguration`, the call fails before any request is sent. In both the template and the module, this route is covered by unit tests only and has not been run against a real file system (reason: time). In a 2026-11-29 record in another repository, the Step Functions integration with Amazon FSx did not accept `CloneConfiguration`, so the call would come from a Lambda function. The measurement record is in the [FSx-for-ONTAP-Adoption-Playbook note](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/a-console-clone-attaches-s3-access-points-in-minutes.md) (Japanese). The same record reports that a clone created on the ONTAP side took 1,177 seconds to appear in the Amazon FSx API in one observation in another repository, and had still not appeared at 1,258 seconds in another run. Neither figure has been re-measured in this repository.
 
 > **Diagram description (text alternative)**: The Step Functions state machine runs seven states in sequence — `CreateFlexClone` (ONTAP REST API, with AD DC pre-flight check) → `WaitForFsxSync` (static Wait, 10 min) → `WaitForFsxDiscovery` (polls FSx `describe-volumes` until the clone appears) → `AttachAccessPoint` (AWS FSx API, Internet-origin) → `ScanForIndicators` (S3 `ListObjectsV2` via the access point, runs outside VPC) → `RecordVerdict` (DynamoDB, optional SNS) → `Cleanup` (detaches the S3 Access Point and deletes the FlexClone; this state always runs). If any of the first five states fails, control transfers to `CleanupAfterError`, which invokes the same `Cleanup` Lambda, then `RecordErrorVerdict` writes the failure to the ledger before the execution ends in a `Fail` state.
 
@@ -399,8 +399,8 @@ aws cloudformation wait stack-delete-complete --stack-name fsxn-restore-verifica
 
 ### One Stack Deploy
 
-> **`--s3-bucket` is required for this template.** It is 56,946 bytes, and
-> CloudFormation accepts an inline template body only up to 51,200 bytes — larger
+> **`--s3-bucket` is required for this template.** Its size (check with `wc -c`) is over the
+> 51,200 bytes CloudFormation accepts as an inline template body — larger
 > templates have to be staged in S3 (up to 1 MB). Without `--s3-bucket` the deploy
 > fails on a `ValidationError` that quotes the start of the template rather than
 > naming the size limit, which reads like a syntax problem. Any bucket you can
@@ -441,6 +441,30 @@ The stack creates:
 > **Resource-tagging note**: Only `VerificationLedgerTable` carries the `Project`/`Purpose` tag pair in this stack's CloudFormation template — the five Lambda functions and the Step Functions state machine have no `Tags` property at all. If your organization relies on cost-allocation tags or resource-group tags to attribute spend or enforce tagging policy (e.g., AWS Config's `required-tags` rule, or a Service Control Policy denying untagged resource creation), this stack as shipped will either fail that enforcement or silently escape cost attribution for its Lambda/Step Functions spend, even though the DynamoDB table is correctly tagged. Add equivalent `Tags` blocks to the Lambda `AWS::Lambda::Function` resources and the `AWS::StepFunctions::StateMachine` resource before deploying into an account with tagging governance enforced.
 
 > **Stack-update note**: No resource in this template sets `DeletionPolicy` or `UpdateReplacePolicy` (beyond the DynamoDB table's own delete-protection gap noted above) — a CloudFormation stack **update** that happens to replace `VerificationLedgerTable` (e.g., a change to `KeySchema` or `AttributeDefinitions`, which forces replacement rather than an in-place update) would delete the old table and its full verification history by default, not just a stack **deletion**. This is a narrower but easy-to-miss risk than the already-documented `delete-stack` case: a well-intentioned template change during routine maintenance can trigger the same data loss. Before making any change to this stack's DynamoDB table definition, run `aws cloudformation create-change-set` first and check whether the table shows `Replacement: True` in the change set output — if it does, export the table's contents first or add `DeletionPolicy: Retain` to `VerificationLedgerTable` so an update-triggered replacement leaves the old table orphaned-but-intact rather than deleted.
+
+### Creating the Clone Through the Amazon FSx API (CloneRoute=fsx_api)
+
+With `CloneRoute=fsx_api`, `CreateFlexClone` runs only the AD pre-check, and `CreateCloneViaFsxApi`, outside the VPC, resolves the names to IDs and calls `CreateVolume`. The next state, `WaitForCloneCreated`, waits for `CREATED` by volume ID every 10 seconds, up to 30 times. `WaitForFsxSync` and `WaitForFsxDiscovery` are skipped. The added IAM permissions are `fsx:DescribeStorageVirtualMachines`, `fsx:DescribeSnapshots`, `fsx:CreateVolume`, and `fsx:TagResource`, attached only with `fsx_api`.
+
+Build and publish the layer first. The script fails when the packaged botocore has no `CloneConfiguration`.
+
+```bash
+bash shared/python/build-boto3-layer.sh
+aws lambda publish-layer-version \
+  --layer-name fsxn-boto3-clone-configuration \
+  --zip-file fileb://shared/python/dist/boto3-clone-configuration-layer.zip \
+  --compatible-runtimes python3.12 \
+  --query LayerVersionArn --output text
+```
+
+Add the printed ARN to the deploy command above.
+
+```bash
+    CloneRoute=fsx_api \
+    Boto3LayerArn=<layer-version-arn> \
+```
+
+This route has not been run against a real file system. The reason is time.
 
 ### Starting a Verification Run
 
@@ -486,6 +510,8 @@ aws dynamodb query \
 | `CreateSecretsManagerEndpoint` | true | Create Interface VPC Endpoint for Secrets Manager | Set `false` if your VPC already has one (duplicate = deploy failure). Run `preflight-check.sh` first |
 | `CreateStsEndpoint` | true | Create Interface VPC Endpoint for STS | Same as above — set `false` if already exists |
 | `CreateS3GatewayEndpoint` | true | Create S3 Gateway VPC Endpoint | No longer required by ScanForIndicators (now runs outside VPC with Internet-origin AP). Still useful if other Lambda functions in this VPC need S3 access. Set `false` if not needed or already exists |
+| `CloneRoute` | ontap_rest | How the clone is created. `ontap_rest` uses the ONTAP REST API and waits for Amazon FSx to discover the clone. `fsx_api` uses the Amazon FSx `CreateVolume` API and waits for `CREATED` | The default keeps the earlier behavior. `fsx_api` requires `Boto3LayerArn` (the template `Rules` reject an empty value) |
+| `Boto3LayerArn` | empty | ARN of a Lambda layer with botocore 1.44.10 or later | The runtime-bundled botocore 1.43.127 (2027-01-01, `ap-northeast-1`) has no `CloneConfiguration` |
 
 ### Timing Budget Breakdown
 

@@ -82,7 +82,7 @@
 >
 > 2026-11-23 以降は、Amazon FSx の API（`CreateVolume` の `OntapConfiguration.CloneConfiguration`）でもクローンを作れます。`ParentVolumeId` は必須で、`SnapshotId` は任意です。指定しないと、ONTAP が親の新しい Snapshot を作り、そこからクローンを作ります。Amazon FSx の API で作ったクローンは、別のリポジトリ（FSx-for-ONTAP-Adoption-Playbook）での実測（2026-12-20、`ap-northeast-1`、第 1 世代 `SINGLE_AZ_1`、6 回）で、要求から 1.4 秒以内に `describe-volumes` へ `CREATING` で現れました。この作り方にすると、`WaitForFsxSync` と `WaitForFsxDiscovery` に当たる待ちが要らなくなる余地があります。
 >
-> このガイドの CloudFormation テンプレート（`shared/templates/restore-verification.yaml`）は、ONTAP REST API のままです。テンプレートの Lambda はコードを `ZipFile` に埋め込むので、Lambda のランタイムに同梱された AWS SDK で動きます。`CloneConfiguration` を持つ botocore は 1.44.10（2026-11-23 公開）以降です。2027-01-01 に `ap-northeast-1` で python3.12、3.13、3.14 の Lambda を作って確かめたところ、同梱の botocore はどれも 1.43.127 で、`CloneConfiguration` を持っていませんでした。このリポジトリが固定している botocore 1.43.111 も持っていません。テンプレートでこの作り方を使うには、1.44.10 以降の boto3 を Lambda レイヤーなどで関数に含める必要があります。Python モジュール（`shared/python/restore_verification.py`）には、`clone_route="fsx_api"` を指定すると Amazon FSx の API でクローンを作る経路があります。既定は `ontap_rest` で、変えていません。この経路は、名前から `StorageVirtualMachineId`、`ParentVolumeId`、`SnapshotId` を引き、`CreateVolume` を呼び、`CREATED` まで待ちます。AD の事前確認は、どちらの経路でも ONTAP REST API で行います。SDK が `CloneConfiguration` を持たないときは、要求を送る前に失敗します。この経路はユニットテストだけで確かめていて、実機では動かしていません（時間の都合）。Step Functions の Amazon FSx 連携が `CloneConfiguration` を受け付けるかは、2026-11-29 の別リポジトリの記録では受け付けませんでした。Lambda から API を呼ぶ形になります。実測の記録は、[FSx-for-ONTAP-Adoption-Playbook のノート](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/a-console-clone-attaches-s3-access-points-in-minutes.md)にあります。同じ記録では、ONTAP 側で作ったクローンが Amazon FSx の API に現れるまで、別のリポジトリの 1 回の観測で 1,177 秒かかり、別の回は 1,258 秒でも現れませんでした。いずれも、このリポジトリでは再測定していません。
+> このガイドの CloudFormation テンプレート（`shared/templates/restore-verification.yaml`）は、既定では ONTAP REST API でクローンを作ります。パラメータ `CloneRoute` を `fsx_api` にすると、Amazon FSx の API で作ります（[Amazon FSx API によるクローン作成](#amazon-fsx-api-によるクローン作成cloneroutefsx_api)）。テンプレートの Lambda はコードを `ZipFile` に埋め込むので、Lambda のランタイムに同梱された AWS SDK で動きます。`CloneConfiguration` を持つ botocore は 1.44.10（2026-11-23 公開）以降です。2027-01-01 に `ap-northeast-1` で python3.12、3.13、3.14 の Lambda を作って確かめたところ、同梱の botocore はどれも 1.43.127 で、`CloneConfiguration` を持っていませんでした。このリポジトリが固定している botocore 1.43.111 も持っていません。そのため `fsx_api` では、1.44.10 以降の boto3 を入れた Lambda レイヤーを、`CreateVolume` を呼ぶ関数に付けます。Python モジュール（`shared/python/restore_verification.py`）には、`clone_route="fsx_api"` を指定すると Amazon FSx の API でクローンを作る経路があります。既定は `ontap_rest` で、変えていません。この経路は、名前から `StorageVirtualMachineId`、`ParentVolumeId`、`SnapshotId` を引き、`CreateVolume` を呼び、`CREATED` まで待ちます。AD の事前確認は、どちらの経路でも ONTAP REST API で行います。SDK が `CloneConfiguration` を持たないときは、要求を送る前に失敗します。テンプレートとモジュールのこの経路は、ユニットテストだけで確かめていて、実機では動かしていません（時間の都合）。Step Functions の Amazon FSx 連携が `CloneConfiguration` を受け付けるかは、2026-11-29 の別リポジトリの記録では受け付けませんでした。Lambda から API を呼ぶ形になります。実測の記録は、[FSx-for-ONTAP-Adoption-Playbook のノート](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/a-console-clone-attaches-s3-access-points-in-minutes.md)にあります。同じ記録では、ONTAP 側で作ったクローンが Amazon FSx の API に現れるまで、別のリポジトリの 1 回の観測で 1,177 秒かかり、別の回は 1,258 秒でも現れませんでした。いずれも、このリポジトリでは再測定していません。
 
 > **図の説明（テキストによる代替）**
 >
@@ -449,9 +449,9 @@ aws cloudformation wait stack-delete-complete --stack-name fsxn-restore-verifica
 
 ### ワンスタックデプロイ
 
-> **このテンプレートには `--s3-bucket` が必須です。** サイズが 56,946 バイトあり、
-> CloudFormation がインラインのテンプレート本文として受け付けるのは 51,200 バイトまで
-> です。これを超えるテンプレートは S3 に置く必要があります（上限 1 MB）。`--s3-bucket`
+> **このテンプレートには `--s3-bucket` が必須です。** サイズ（`wc -c` で確かめられます）が、
+> CloudFormation がインラインのテンプレート本文として受け付ける 51,200 バイトを超えて
+> います。これを超えるテンプレートは S3 に置く必要があります（上限 1 MB）。`--s3-bucket`
 > を付けない場合、サイズ上限ではなくテンプレート冒頭を引用した `ValidationError` が
 > 返るため、構文エラーのように見えます。同一リージョンで書き込めるバケットであれば
 > どれでも構いません。CLI がテンプレートをアップロードし URL で渡します。
@@ -496,6 +496,30 @@ aws cloudformation deploy \
 > **スタック更新に関する補足**
 >
 > 本テンプレート内のどのリソースにも `DeletionPolicy` や `UpdateReplacePolicy` は設定されていません（上記で既に触れた DynamoDB テーブル自体の削除保護のギャップは別として）— `VerificationLedgerTable` を置き換えることになる CloudFormation スタックの**更新**（例: `KeySchema` や `AttributeDefinitions` への変更は、インプレース更新ではなく置き換えを強制します）は、デフォルトでは古いテーブルとその検証履歴全体を削除してしまいます。これは、スタック**削除**の場合として既に文書化されているリスクよりも狭い範囲ですが、見落としやすいリスクです — 通常のメンテナンス作業中の、善意によるテンプレート変更が同じデータ損失を引き起こす可能性があります。本スタックの DynamoDB テーブル定義に何らかの変更を加える前には、必ず `aws cloudformation create-change-set` を先に実行し、その出力で対象テーブルが `Replacement: True` になっていないかを確認してください。なっている場合は、事前にテーブルの内容をエクスポートするか、`VerificationLedgerTable` に `DeletionPolicy: Retain` を追加して、更新による置き換えが発生しても古いテーブルが削除されず孤立した状態で残るようにしてください。
+
+### Amazon FSx API によるクローン作成（CloneRoute=fsx_api）
+
+`CloneRoute=fsx_api` では、`CreateFlexClone` が AD の事前確認だけを行い、VPC の外の `CreateCloneViaFsxApi` が名前から ID を引いて `CreateVolume` を呼びます。次の `WaitForCloneCreated` は、ボリューム ID で `CREATED` を 10 秒ごとに最大 30 回待ちます。`WaitForFsxSync` と `WaitForFsxDiscovery` は通りません。追加される IAM 権限は、`fsx:DescribeStorageVirtualMachines`、`fsx:DescribeSnapshots`、`fsx:CreateVolume`、`fsx:TagResource` で、`fsx_api` のときだけ付きます。
+
+先にレイヤーを作り、公開します。スクリプトは、入れた botocore が `CloneConfiguration` を持たないと失敗します。
+
+```bash
+bash shared/python/build-boto3-layer.sh
+aws lambda publish-layer-version \
+  --layer-name fsxn-boto3-clone-configuration \
+  --zip-file fileb://shared/python/dist/boto3-clone-configuration-layer.zip \
+  --compatible-runtimes python3.12 \
+  --query LayerVersionArn --output text
+```
+
+表示された ARN を、上のデプロイコマンドに足します。
+
+```bash
+    CloneRoute=fsx_api \
+    Boto3LayerArn=<layer-version-arn> \
+```
+
+この経路は実機で通していません。理由は時間の都合です。
 
 ### 検証実行の開始
 
@@ -545,6 +569,8 @@ aws dynamodb query \
 | `CreateSecretsManagerEndpoint` | true | Secrets Manager 用 Interface VPC Endpoint を作成 | VPC に既に存在する場合は `false`（重複 = デプロイ失敗）。事前に `preflight-check.sh` を実行 |
 | `CreateStsEndpoint` | true | STS 用 Interface VPC Endpoint を作成 | 同上 — 既に存在する場合は `false` |
 | `CreateS3GatewayEndpoint` | true | S3 Gateway VPC Endpoint を作成 | ScanForIndicators が VPC外で実行されるようになったため（Internet-origin AP）、本ワークフローのスキャンステップには不要。VPC内の他の Lambda が S3 アクセスに必要な場合に有用。不要または既にある場合は `false` |
+| `CloneRoute` | ontap_rest | クローンの作り方。`ontap_rest` は ONTAP REST API で作り、Amazon FSx の検出を待つ。`fsx_api` は Amazon FSx の `CreateVolume` で作り、`CREATED` を待つ | 既定は従来の動作のまま。`fsx_api` は `Boto3LayerArn` が必須（テンプレートの `Rules` が空のままのデプロイを拒否する） |
+| `Boto3LayerArn` | 空 | botocore 1.44.10 以降を入れた Lambda レイヤーの ARN | ランタイムに同梱された botocore 1.43.127（2027-01-01、`ap-northeast-1`）は `CloneConfiguration` を持たない |
 
 ### タイミングバジェットの内訳
 
