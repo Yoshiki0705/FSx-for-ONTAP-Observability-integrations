@@ -150,6 +150,7 @@ ssh admin@<management-ip> "security anti-ransomware volume attack clear-suspect 
 ```
 
 - ARP スナップショットは自動的に削除される
+  - 版による違い: ONTAP 9.19.1P4D3 では、CLI パススルーで `clear-suspect -false-positive true` を実行した数分後も `Anti_ransomware_attack_backup` は残っていた。ボリュームは Amazon FSx の API の `DeleteVolume` で削除できた。REST の `DELETE /api/security/anti-ransomware/suspects/{volume.uuid}` は `false_positive` を受け付けなかった（[Adoption Playbook の実測](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/observability/notes/arp-detection-can-be-polled-from-any-subnet.md)）
 - インシデントチケットを「誤検知」としてクローズ
 - 必要に応じて ARP の検知パラメータを調整
 
@@ -317,3 +318,5 @@ ssh admin@<management-ip> "volume mount -vserver <svm-name> -volume <clone-name>
 - [EMS 検知機能リファレンス](ems-detection-capabilities.md) — ARP 関連 EMS イベント一覧
 - [ONTAP REST API クイックリファレンス](ontap-rest-api-reference.md) — API 操作時の注意点
 - [検証済みクリーン復旧ポイントガイド](verified-recovery-point-guide.md) — ARP Snapshot からの安全な復旧検証
+- [EMS を読みに行く Lambda による ARP/AI の検知の通知（Adoption Playbook）](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/observability/notes/arp-detection-can-be-polled-from-any-subnet.md) — 優先サブネットにリレーを置かない通知、実際の検知、AWS Ops Agent の調査
+- [読み取り専用の MCP サーバーで AWS Ops Agent に ONTAP を読ませる（Adoption Playbook）](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/observability/notes/ops-agent-reads-ontap-through-a-readonly-mcp-server.md) — 検知の後の調査に ONTAP の事実を入れる形
