@@ -91,13 +91,13 @@ The following S3 features are NOT supported on FSx for ONTAP S3 Access Points:
 
 | Feature | Status | Workaround |
 |---------|--------|-----------|
-| S3 Event Notifications / EventBridge | ❌ Not supported | Use EventBridge Scheduler (polling + checkpointing) |
+| S3 Event Notifications / EventBridge | AWS lists `GetBucketNotificationConfiguration` as not supported; the table names operations only | Use EventBridge Scheduler (polling + checkpointing) |
 | GetBucketNotificationConfiguration | ❌ Not supported | N/A — this is why we use a separate S3 bucket for audit logs |
 | Object Lifecycle policies | ❌ Not supported | Implement custom cleanup Lambda |
 | Object Versioning | ❌ Not supported | Use DynamoDB for version tracking |
-| Presigned URLs | ❌ Not supported | Copy to standard S3 + presign |
+| Presigned URLs | Supported: `Presign` in the AWS compatibility table (read 2027-01-01) and confirmed to work in repeated runs. Earlier versions of this table said unsupported | None needed |
 | SSE-KMS (custom keys) | ❌ SSE-FSX only | Use FSx volume-level KMS encryption |
-| PutObject > 5GB | ❌ 5GB limit | Multipart upload within 5GB |
+| Upload > 50 GiB per object | ❌ 50 GiB limit for uploads; downloads can be larger (AWS, read 2027-01-01) | Multipart upload up to 50 GiB |
 
 **Key implication for this project**: We use a **standard S3 bucket** as the audit log destination (which supports EventBridge notifications), NOT the FSx for ONTAP S3 Access Point directly. The S3 AP is used for Lambda to read the logs from the bucket.
 

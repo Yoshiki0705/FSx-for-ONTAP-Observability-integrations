@@ -41,6 +41,11 @@
 | やりたいこと | ガイド | 所要時間 |
 |---|---|---|
 | ランサムウェアにストレージ層で対応 | [自動インシデント対応](automated-response-guide.md) | 20 分 |
+| EMS Webhook 経由で届いた ARP（Autonomous Ransomware Protection）のアラートに対応 | [ARP インシデント対応ガイド](arp-incident-response-guide.md) | — |
+| リアルタイムのファイル操作（FPolicy）を転送し、パイプラインを運用 | [FPolicy 運用ガイド](fpolicy-operational-guide.md) | — |
+| S3 Access Points 経由のアクセス（アプリケーションや AI エージェント）を、監査ログと FPolicy がどこまで記録するか確認 | [S3 Access Points の監視カバレッジ](s3ap-monitoring-coverage-implications.md) | — |
+| 監査ログを標準 S3 バケットへコピーするか判断（Object Lock、バージョニング、ライフサイクル） | [監査ログの出力先別の統合](audit-log-integration-by-destination.md) | — |
+| 監査ログの保存期間と証跡を ISMAP、FISC、SOC 2 に対応づける | [保存期間ポリシーの対応表](retention-policy-matrix.md) · [コンプライアンス証跡パック](compliance-evidence-pack.md) | — |
 | ブラウザ GUI で FSx for ONTAP を管理（AWS ネイティブが既定） | [セルフホスト Management Console のセットアップガイド](../../management-console/docs/ja/setup-guide.md) · [Amplify Gen2 ファイルポータル（姉妹リポジトリ）](https://github.com/Yoshiki0705/FSx-for-ONTAP-S3AccessPoints-Serverless-Patterns/tree/main/solutions/amplify-portal) · [管理プレーンの Decision Tree](decision-tree-management-monitoring.md) | 30 分 |
 
 > **GUI 経路は AWS ネイティブが既定**: 本プロジェクトの既定の GUI 選択肢は AWS ネイティブです — セルフホストの [Management Console](../../management-console/)（Cognito/IAM）と、姉妹リポジトリで構築された [Amplify Gen2 ファイルポータル](https://github.com/Yoshiki0705/FSx-for-ONTAP-S3AccessPoints-Serverless-Patterns/tree/main/solutions/amplify-portal)。NetApp Console は、既に NetApp SaaS を利用しているチームに適した代替手段として有効です。それぞれにトレードオフがあり、ネイティブ側は自分でデプロイ・運用するアプリ、NetApp Console はマネージド SaaS です。選び方は [管理プレーンの Decision Tree](decision-tree-management-monitoring.md) を参照してください。
@@ -94,7 +99,7 @@
                Lambda ──────────► ベンダー API / OTel Collector
 ```
 
-**トリガーモデル**: FSx for ONTAP S3 Access Points は S3 Event Notifications をサポートしていません。本プロジェクトでは EventBridge Scheduler ポーリング + SSM チェックポイントを使用。詳細は [アーキテクチャ](architecture.md) を参照。
+**トリガーモデル**: AWS は FSx for ONTAP S3 Access Points で `GetBucketNotificationConfiguration` を非対応と記載しているため、本プロジェクトは S3 Event Notifications を前提にしません。代わりに EventBridge Scheduler ポーリング + SSM チェックポイントを使用。詳細は [アーキテクチャ](architecture.md) を参照。
 
 <details><summary>📂 対応ベンダー一覧（14 統合）</summary>
 
@@ -173,11 +178,12 @@ EMS / FPolicy ハンドラを提供する 9 ベンダーは共通の実装を共
 
 | 制約 | 影響 | 回避策 |
 |---|---|---|
-| S3 AP は Event Notifications 非対応 | プッシュトリガー不可 | EventBridge Scheduler ポーリング |
-| S3 AP は Presigned URL 非対応 | 直接リンク共有不可 | 標準 S3 バケットへコピー |
+| S3 Event Notifications は使わない（AWS はアクセスポイントで `GetBucketNotificationConfiguration` を非対応と記載） | アクセスポイントを起点にしたプッシュトリガーは作らない | EventBridge Scheduler ポーリング |
 | AD 参加 SVM は S3 AP データ操作に AD DC 到達性が必要 | AD 停止時 `AccessDenied` | 事前 AD 接続性チェック |
 | VPC Lambda + Gateway Endpoint は Internet-origin AP でタイムアウトの可能性 | デプロイが無言で失敗 | VPC 外 Lambda または NAT 使用 |
-| S3 AP の PutObject 上限 5 GB | 大容量書き込み不可 | 5 GB 以内のマルチパート |
+| アクセスポイント経由のアップロードは 1 オブジェクト 50 GiB まで。ダウンロードはそれ以上も可能（AWS、2027-01-01 に確認） | 50 GiB を超えるオブジェクトはアクセスポイント経由では書き込めない | 50 GiB までのオブジェクトはマルチパートアップロード |
+| アクセスポイントでは Object Lock、Object Versioning、Object Lifecycle が非対応（AWS の対応表、2027-01-01 に確認） | アクセスポイント経由で読み書きするデータに S3 Object Lock は使えない | ボリューム上のデータの WORM はボリューム単位の機能（SnapLock）。[Adoption Playbook](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-protection/notes/snaplock-and-layered-ransomware-readiness.md) を参照。バケット側の選択肢は [監査ログの出力先別の統合](audit-log-integration-by-destination.md) |
+| アクセスポイントから標準 S3 バケットへの `CopyObject` と `UploadPartCopy` が、Hub の 2026-12-21 の測定で `403 AccessDenied`（AWS は対応と記載） | その環境では、ボリュームの外へのサーバー側コピーが動かなかった | 既知のエラーで、AWS サポートに問い合わせ済み。`GetObject` で読み、`PutObject` で書く: [パターン B](audit-log-integration-by-destination.md) |
 
 詳細: [S3 AP 仕様](s3ap-fsxn-specification.md) · [デプロイガイド — VPC Endpoint マトリクス](deployment-guide.md)
 

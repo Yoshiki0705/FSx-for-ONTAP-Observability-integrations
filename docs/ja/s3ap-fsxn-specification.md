@@ -130,7 +130,7 @@ response = s3_client.list_objects_v2(
 | SSE-KMS | ❌ | カスタム KMS 不可 | FSx ボリュームレベル KMS で暗号化 |
 | 1 オブジェクト 50 GiB 超のアップロード | ❌ | それより大きいオブジェクトは書き込み不可 | 50 GiB までは Multipart Upload。ダウンロードはそれより大きくても可能 |
 
-Presigned URL は、AWS の[アクセスポイント互換性の表](https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/access-points-for-fsxn-object-api-support.html)で `Presign: Supported` です（2027-01-01 に確認）。このページの以前の版は、非対応と書いていました。
+Presigned URL は、AWS の[アクセスポイント互換性の表](https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/access-points-for-fsxn-object-api-support.html)で `Presign: Supported` です（2027-01-01 に確認）。このプロジェクトの環境で複数回実行し、Presigned URL が動作することも確認しています。このページの以前の版は、非対応と書いていました。
 
 ---
 
