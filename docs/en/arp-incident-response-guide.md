@@ -146,6 +146,7 @@ ssh admin@<management-ip> "security anti-ransomware volume attack clear-suspect 
 ```
 
 - ARP snapshot is automatically deleted
+  - Version difference: on ONTAP 9.19.1P4D3, `Anti_ransomware_attack_backup` was still present minutes after `clear-suspect -false-positive true` through the CLI passthrough; the volume was then deleted with the Amazon FSx API `DeleteVolume`. The REST `DELETE /api/security/anti-ransomware/suspects/{volume.uuid}` rejected `false_positive` ([Adoption Playbook measurement, Japanese](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/observability/notes/arp-detection-can-be-polled-from-any-subnet.md))
 - Close incident ticket as "false positive"
 - Adjust ARP detection parameters if needed
 
@@ -312,3 +313,5 @@ Screenshots to capture during demo execution of this guide:
 - [EMS Detection Capabilities](ems-detection-capabilities.md) — Full EMS event catalog including ARP events
 - [Demo Runbook: Automated Response](demo-automated-response.md) — Step-by-step demo including ARP → auto-block flow
 - [Security Monitoring Index](security-monitoring-index.md) — Navigation across all security documents
+- [ARP/AI detection notice by a Lambda function that reads EMS (Adoption Playbook, Japanese)](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/observability/notes/arp-detection-can-be-polled-from-any-subnet.md) — notifying without a relay in the preferred subnet, a real detection, and the AWS Ops Agent investigation
+- [AWS Ops Agent reads ONTAP through a read-only MCP server (Adoption Playbook, Japanese)](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/observability/notes/ops-agent-reads-ontap-through-a-readonly-mcp-server.md) — putting ONTAP facts into the investigation after a detection
