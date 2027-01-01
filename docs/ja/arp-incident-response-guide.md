@@ -226,6 +226,8 @@ ssh admin@<management-ip> "volume clone create -vserver <svm-name> -flexclone <c
 ssh admin@<management-ip> "volume mount -vserver <svm-name> -volume <clone-name> -junction-path /verify_recovery"
 ```
 
+クローンの作成は、2026-11-23 以降、Amazon FSx の API の `CloneConfiguration`（`CreateVolume` の `OntapConfiguration`）でも行えます。`volume mount` 以降の手順は、ONTAP 側のままです。
+
 ---
 
 ## Step 6: 事後対応

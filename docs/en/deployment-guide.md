@@ -219,6 +219,8 @@ automated-response.yaml (first, creates SecretsManager EP)
 | ScanForIndicators | seconds-minutes | Depends on object count (ListObjectsV2 pagination) |
 | RecordVerdict + Cleanup | ~1 min | DynamoDB write + AP detach + volume delete |
 
+The waits in this table apply when the clone is created through the ONTAP REST API. Since 2026-11-23, the Amazon FSx API (`CreateVolume` with `OntapConfiguration.CloneConfiguration`) can also create the clone. In a measurement in another repository (FSx-for-ONTAP-Adoption-Playbook; 2026-12-20, `ap-northeast-1`, first-generation `SINGLE_AZ_1`), a clone created through the Amazon FSx API appeared in `describe-volumes` within 1.4 seconds of the request (6 runs). With this route, the `WaitForFsxSync` and `WaitForFsxDiscovery` waits may become unnecessary. The implementation in this guide still uses the ONTAP REST API, and this route has not been tried here. The reason is time: changing the implementation and measuring it is separate work from this guide. See the [Verified-Clean Recovery Point Guide](verified-recovery-point-guide.md) and the [measurement record](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/a-console-clone-attaches-s3-access-points-in-minutes.md) (Japanese).
+
 **Prerequisites specific to this path**:
 - Target volume must be **UNIX security style** (check: `volume show -fields security-style`)
 - Target SVM must have **no ONTAP-native S3 server** enabled (check: `vserver object-store-server show`)

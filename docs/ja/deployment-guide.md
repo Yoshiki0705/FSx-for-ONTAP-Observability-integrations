@@ -218,6 +218,8 @@ automated-response.yaml (first, creates SecretsManager EP)
 | ScanForIndicators | 数秒〜数分 | オブジェクト数に依存（ListObjectsV2 ページネーション） |
 | RecordVerdict + Cleanup | 約 1 分 | DynamoDB 書き込み + AP デタッチ + ボリューム削除 |
 
+この表の待ちは、ONTAP REST API でクローンを作る場合のものです。2026-11-23 以降は、Amazon FSx の API（`CreateVolume` の `OntapConfiguration.CloneConfiguration`）でもクローンを作れます。別のリポジトリ（FSx-for-ONTAP-Adoption-Playbook）の実測（2026-12-20、`ap-northeast-1`、第 1 世代 `SINGLE_AZ_1`）では、Amazon FSx の API で作ったクローンは、要求から 1.4 秒以内（6 回）に `describe-volumes` へ現れました。この作り方にすると、`WaitForFsxSync` と `WaitForFsxDiscovery` の待ちが要らなくなる余地があります。このガイドの実装は ONTAP REST API のままで、この作り方は試していません。理由は、実装の変更と測定を、このガイドの記述とは別の作業として行うためです（時間の都合）。詳しくは[検証済みクリーン復旧ポイントガイド](verified-recovery-point-guide.md)と、[実測の記録](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/a-console-clone-attaches-s3-access-points-in-minutes.md)を参照してください。
+
 **このパス固有の前提条件**:
 - 対象ボリュームが **UNIX セキュリティスタイル**であること（確認: `volume show -fields security-style`）
 - 対象 SVM に **ONTAP ネイティブ S3 サーバーが無効**であること（確認: `vserver object-store-server show`）

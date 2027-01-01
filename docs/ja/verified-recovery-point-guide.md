@@ -78,6 +78,12 @@
 
 > **WaitForFsxDiscovery が存在する理由**: ONTAP REST API は FlexClone を即座に作成しますが、FSx API がそれを発見するまで「数分かかる場合がある」（[AWSドキュメント](https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/managing-resources-ontap-apps.html)参照）。この専用のポーリングステップがその同期遅延を吸収し、AttachAccessPoint は S3 Access Point のライフサイクルのみに集中できます。
 
+> **2026-11-23 以降の別の作り方**
+>
+> 2026-11-23 以降は、Amazon FSx の API（`CreateVolume` の `OntapConfiguration.CloneConfiguration`）でもクローンを作れます。`ParentVolumeId` は必須で、`SnapshotId` は任意です。指定しないと、ONTAP が親の新しい Snapshot を作り、そこからクローンを作ります。Amazon FSx の API で作ったクローンは、別のリポジトリ（FSx-for-ONTAP-Adoption-Playbook）での実測（2026-12-20、`ap-northeast-1`、第 1 世代 `SINGLE_AZ_1`、6 回）で、要求から 1.4 秒以内に `describe-volumes` へ `CREATING` で現れました。この作り方にすると、`WaitForFsxSync` と `WaitForFsxDiscovery` に当たる待ちが要らなくなる余地があります。
+>
+> このガイドの実装は ONTAP REST API のままで、この作り方は試していません。理由は、実装の変更と測定を、このガイドの記述とは別の作業として行うためです（時間の都合）。Step Functions の Amazon FSx 連携が `CloneConfiguration` を受け付けるかは、2026-11-29 の別リポジトリの記録では受け付けませんでした。Lambda から API を呼ぶ形になります。実測の記録は、[FSx-for-ONTAP-Adoption-Playbook のノート](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/a-console-clone-attaches-s3-access-points-in-minutes.md)にあります。同じ記録では、ONTAP 側で作ったクローンが Amazon FSx の API に現れるまで、別のリポジトリの 1 回の観測で 1,177 秒かかり、別の回は 1,258 秒でも現れませんでした。いずれも、このリポジトリでは再測定していません。
+
 > **図の説明（テキストによる代替）**
 >
 > Step Functions ステートマシンは 6 つのステートを順に実行します — `CreateFlexClone`（ONTAP REST API）→ `WaitForFsxDiscovery`（FSx `describe-volumes` をポーリングしクローンが見えるまで待機）→ `AttachAccessPoint`（AWS FSx API、VPC 限定）→ `ScanForIndicators`（Access Point 経由の S3 `ListObjectsV2`）→ `RecordVerdict`（DynamoDB、任意で SNS）→ `Cleanup`（S3 Access Point のデタッチと FlexClone の削除。このステートは常に実行されます）。最初の 4 ステートのいずれかが失敗すると、制御は `CleanupAfterError` に移り、同じ `Cleanup` Lambda を呼び出した後、`RecordErrorVerdict` が失敗結果を台帳に記録し、実行は `Fail` ステートで終了します。

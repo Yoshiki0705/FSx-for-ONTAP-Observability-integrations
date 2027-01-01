@@ -222,6 +222,8 @@ ssh admin@<management-ip> "volume clone create -vserver <svm-name> -flexclone <c
 ssh admin@<management-ip> "volume mount -vserver <svm-name> -volume <clone-name> -junction-path /verify_recovery"
 ```
 
+Since 2026-11-23, the clone can also be created through the Amazon FSx API, using `CloneConfiguration` in the `OntapConfiguration` of `CreateVolume`. The steps from `volume mount` onward stay on the ONTAP side.
+
 ---
 
 ## Step 6: Post-Incident Actions
