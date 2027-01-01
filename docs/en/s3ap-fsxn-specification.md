@@ -127,7 +127,7 @@ response = s3_client.list_objects_v2(
 | SSE-KMS | ❌ | No custom KMS keys | FSx volume-level KMS encryption |
 | Upload > 50 GiB per object | ❌ | Cannot write larger objects | Multipart Upload for objects up to 50 GiB; downloads can be larger |
 
-Presigned URLs are listed as `Presign: Supported` in the AWS [access point compatibility table](https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/access-points-for-fsxn-object-api-support.html) (read 2027-01-01). Earlier versions of this page listed them as unsupported.
+Presigned URLs are listed as `Presign: Supported` in the AWS [access point compatibility table](https://docs.aws.amazon.com/fsx/latest/ONTAPGuide/access-points-for-fsxn-object-api-support.html) (read 2027-01-01), and repeated runs in this project's environments confirmed that presigned URLs work. Earlier versions of this page listed them as unsupported.
 
 ---
 

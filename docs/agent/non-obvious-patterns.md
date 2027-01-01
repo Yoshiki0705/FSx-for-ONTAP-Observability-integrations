@@ -95,7 +95,7 @@ The following S3 features are NOT supported on FSx for ONTAP S3 Access Points:
 | GetBucketNotificationConfiguration | ❌ Not supported | N/A — this is why we use a separate S3 bucket for audit logs |
 | Object Lifecycle policies | ❌ Not supported | Implement custom cleanup Lambda |
 | Object Versioning | ❌ Not supported | Use DynamoDB for version tracking |
-| Presigned URLs | Supported: `Presign` in the AWS compatibility table (read 2027-01-01). Earlier versions of this table said unsupported | None needed |
+| Presigned URLs | Supported: `Presign` in the AWS compatibility table (read 2027-01-01) and confirmed to work in repeated runs. Earlier versions of this table said unsupported | None needed |
 | SSE-KMS (custom keys) | ❌ SSE-FSX only | Use FSx volume-level KMS encryption |
 | Upload > 50 GiB per object | ❌ 50 GiB limit for uploads; downloads can be larger (AWS, read 2027-01-01) | Multipart upload up to 50 GiB |
 
