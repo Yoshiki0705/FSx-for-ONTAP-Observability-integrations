@@ -444,9 +444,11 @@ class RestoreVerificationClient:
     # ------------------------------------------------------------------
 
     def _sdk_supports_clone_configuration(self) -> bool:
-        """CloneConfiguration was added to CreateVolume on 2026-11-23. An older
-        botocore rejects the key during parameter validation, before any request
-        is sent, with an error that does not say the SDK is the cause."""
+        """CloneConfiguration is in botocore 1.44.10 (2026-11-23) and later. An
+        older botocore rejects the key during parameter validation, before any
+        request is sent, with an error that does not say the SDK is the cause.
+        The Lambda python3.12 to 3.14 runtimes bundled botocore 1.43.127 when
+        checked on 2027-01-01 in ap-northeast-1, so the route needs a packaged SDK."""
         shape = self._fsx.meta.service_model.shape_for("CreateOntapVolumeConfiguration")
         return "CloneConfiguration" in shape.members
 
@@ -523,7 +525,7 @@ class RestoreVerificationClient:
         if not self._sdk_supports_clone_configuration():
             raise RestoreVerificationError(
                 "The installed botocore does not know CreateVolume CloneConfiguration "
-                "(added 2026-11-23). Package a newer boto3/botocore with the function, "
+                "(botocore 1.44.10 or later is required). Package a newer boto3/botocore with the function, "
                 "or use clone_route='ontap_rest'.",
                 step="sdk_check",
             )
