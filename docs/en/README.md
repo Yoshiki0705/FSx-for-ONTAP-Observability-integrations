@@ -41,6 +41,11 @@ Both routes build CloudWatch dashboards and alarms. Choose by how you manage inf
 | I want to... | Guide | Time |
 |---|---|---|
 | Respond to ransomware at the storage layer | [Automated Incident Response](automated-response-guide.md) | 20 min |
+| Handle an ARP (Autonomous Ransomware Protection) alert that arrives through the EMS webhook | [ARP incident response guide](arp-incident-response-guide.md) | — |
+| Forward real-time file operations (FPolicy) and operate the pipeline | [FPolicy operational guide](fpolicy-operational-guide.md) | — |
+| See what the audit log and FPolicy record for access through S3 Access Points (applications, AI agents) | [Monitoring coverage for S3 Access Points](s3ap-monitoring-coverage-implications.md) | — |
+| Decide whether audit logs need a copy in a standard S3 bucket (Object Lock, versioning, lifecycle) | [Audit log integration by destination](audit-log-integration-by-destination.md) | — |
+| Map audit-log retention and evidence to ISMAP, FISC or SOC 2 | [Retention policy matrix](retention-policy-matrix.md) · [Compliance evidence pack](compliance-evidence-pack.md) | — |
 | Manage FSx for ONTAP via browser GUI | [Management Console setup guide](../../management-console/docs/en/setup-guide.md) · [Management-plane decision tree](decision-tree-management-monitoring.md) | 30 min |
 
 ### Partner PoC
@@ -94,7 +99,7 @@ made.
                Lambda ──────────► Vendor API / OTel Collector
 ```
 
-**Trigger model**: FSx for ONTAP S3 Access Points do not support S3 Event Notifications. This project uses EventBridge Scheduler polling with SSM checkpoint. See [Architecture](architecture.md) for details.
+**Trigger model**: AWS lists `GetBucketNotificationConfiguration` as not supported on FSx for ONTAP S3 Access Points, so this project does not build on S3 Event Notifications. It uses EventBridge Scheduler polling with SSM checkpoint. See [Architecture](architecture.md) for details.
 
 <details><summary>📂 Supported Integrations (14 vendors)</summary>
 
@@ -175,11 +180,12 @@ endpoint.
 
 | Constraint | Impact | Workaround |
 |---|---|---|
-| S3 AP does not support Event Notifications | No push-based trigger | EventBridge Scheduler polling |
-| S3 AP does not support presigned URLs | Cannot share direct links | Copy to standard S3 bucket |
+| S3 Event Notifications are not used: AWS lists `GetBucketNotificationConfiguration` as not supported on these access points | No push trigger is built on the access point | EventBridge Scheduler polling |
 | AD-joined SVM requires AD DC reachability for S3 AP data ops | `AccessDenied` if AD is down | Pre-flight AD connectivity check |
 | VPC Lambda + Gateway Endpoint may timeout on Internet-origin AP | Deploy fails silently | Use VPC-external Lambda or NAT |
-| PutObject limit 5 GB on S3 AP | Large file writes rejected | Multipart within 5 GB |
+| Uploads through an access point are limited to 50 GiB per object; downloads can be larger (AWS, read 2027-01-01) | Larger objects cannot be written through the access point | Multipart upload for objects up to 50 GiB |
+| Object Lock, Object Versioning and Object Lifecycle are not supported on access points (AWS compatibility table, read 2027-01-01) | S3 Object Lock cannot be applied to data read or written through the access point | WORM for volume data is a volume-level feature (SnapLock), covered in the [Adoption Playbook](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-protection/notes/snaplock-and-layered-ransomware-readiness.md); bucket-side options: [Audit log integration by destination](audit-log-integration-by-destination.md) |
+| `CopyObject` and `UploadPartCopy` from an access point to a standard S3 bucket returned `403 AccessDenied` in the Hub's 2026-12-21 measurement, although AWS documents them as supported | Server-side copy out of the volume did not work in that environment | Known error, reported to AWS Support. Read with `GetObject` and write with `PutObject`: [Pattern B](audit-log-integration-by-destination.md#pattern-b-server-side-copy-to-a-standard-s3-bucket) |
 
 Full details: [S3 AP Specification](s3ap-fsxn-specification.md) · [Deployment Guide — VPC Endpoint Matrix](deployment-guide.md)
 

@@ -82,7 +82,7 @@ flowchart LR
 
 2026-12-21、`ap-northeast-1` の第 1 世代 `SINGLE_AZ_1`（ONTAP 9.19.1P4D3）で、アクセスポイントをコピー元、同じリージョンの標準バケットをコピー先とする `CopyObject`、`UploadPartCopy`、`aws s3 cp` は、試した 9 条件（Internet 起点と VPC 起点、UNIX と Windows の ID、複数のコピーのパラメータ）のすべてで `403 AccessDenied` になりました。同じ日に、アクセスポイントからの `GetObject`、バケットからアクセスポイントへのコピー、同じアクセスポイントの中のコピーは成功しました。拒否は ONTAP より手前で起き、ONTAP の監査ログには記録がありません。`GetObject` のあとに `PutObject`（大きいファイルはマルチパート）を行う方法は、2 ファイルで SHA-256 が一致しました。同じ向きの成功は 2026-12-06 と 2026-12-08 の CloudTrail にあり、その日から 12-21 の間に挙動が変わっています。原因と、その後の変化は不明と、Hub は書いています。2027-01-01 に Client Access Patterns リポジトリで再実行したところ（同じリージョンと世代のファイルシステム、Internet 起点のアクセスポイント 1 つ、64 MiB のオブジェクト、各操作 1 回）、`CopyObject` と `aws s3 cp`（`UploadPartCopy`）は再び `AccessDenied` になり、`get-object` とバケットからアクセスポイントへのコピーは成功しました。2026-11-27 の成功は再現しませんでした。この再実行は、`GetObject` のあとに `PutObject` を行う方法を試していません（[再実行の記録](https://github.com/Yoshiki0705/FSx-for-ONTAP-S3AccessPoints-Client-Access-Patterns/blob/main/benchmarks/records/2027-01-01-ap-to-bucket-copy-recheck.md)、[Hub のノート](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/main/docs/ja/domains/data-utilization/notes/access-point-to-bucket-copy-denied.md)）。
 
-このページへの影響は 2 つです。1 つ目に、以下のコピーの例は AWS が記載している内容で、2026-12-21 のその環境で動いた内容ではありません。2 つ目に、Hub の自環境での確認手順（`get-object` で読み、`copy-object` を試し、403 なら `put-object` を使い、SHA-256 を比べる）を、パターン B を作る前の最初の手順にします。今のアカウントとリージョンでコピーが通るかどうかは、このリポジトリでは再確認していません。
+このページへの影響は 2 つです。1 つ目に、以下のコピーの例は AWS が記載している内容で、2026-12-21 のその環境で動いた内容ではありません。2 つ目に、Hub の自環境での確認手順（`get-object` で読み、`copy-object` を試し、403 なら `put-object` を使い、SHA-256 を比べる）を、パターン B を作る前の最初の手順にします。今のアカウントとリージョンでコピーが通るかどうかは、このリポジトリでは再確認していません。AWS のドキュメントは仕様であり、ここでは誤りとして扱いません。403 は観測された既知のエラーで、AWS サポートへの問い合わせが進行中です。
 
 ### AWS ドキュメントの記載
 
