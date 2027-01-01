@@ -396,7 +396,7 @@ EMS events do not reach Amazon EventBridge directly. Send them as syslog to the 
 | **EMS Webhook** | Destination, filter, notification rule setup | Not available in GUI |
 | **FPolicy** | External engine, policy configuration | Not available in GUI (FSx for ONTAP) |
 | **Advanced audit settings** | Detailed event filtering | GUI provides basic settings only |
-| **S3 Access Point** | Bucket policy configuration | Use AWS CLI / Console |
+| **S3 Access Point** | Access point policy configuration (the counterpart of a bucket policy) | At creation: the Amazon FSx console or API. Afterward: `put-access-point-policy` on the S3 side (AWS CLI or the S3 console) |
 
 ### ❌ Not Available on FSx for ONTAP
 
