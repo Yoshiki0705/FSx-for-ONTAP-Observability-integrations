@@ -235,6 +235,8 @@ Cleanup Lambda は設計上べき等的に振る舞います。`access_point_nam
 >
 > ここでいう高い権限層は、FSx の IAM ではなく ONTAP の管理者（`fsxadmin`）の操作を指します。Amazon FSx for NetApp ONTAP の検証用ファイルシステム 1 台（第 1 世代 SINGLE_AZ_1、128 MBps、ap-northeast-1、ONTAP 9.19.1P4）では、`fsxadmin` が ONTAP REST の `POST /api/private/cli/volume/recovery-queue/purge` で復旧キューの項目を消せました（2026-11-18 から 2026-12-06、数十回）。返る非同期ジョブがポーリングの前に 404 で消えることがあり、そのときはキューを読み直して消えたことを確かめました。本番の見積りではありません。測定の記録は、サイバーレジリエンスのリポジトリの[復旧の測定結果](https://github.com/Yoshiki0705/FSx-for-ONTAP-Cyber-Resilience-Patterns/blob/main/docs/ja/recovery-measurement-results.md)にあります。
 
+> 出典と手順: Hub の[クローンを消しても親を消せない期間](https://github.com/Yoshiki0705/FSx-for-ONTAP-Adoption-Playbook/blob/432cbd5382c5418e7cf18a1ad27b0716b77518c8/docs/ja/domains/data-protection/notes/flexclone-creation-routes-and-workloads.md#クローンを消しても親を消せない期間)に、AWS と NetApp のドキュメントの該当箇所（回復キューに 12 時間以上残ること、`volume recovery-queue purge`）と、FSx for ONTAP での確認と解消の手順があります。
+
 > **API契約に関する補足**
 >
 > Step Functions のステート間の契約は、バージョン管理されたスキーマではなく、暗黙的で型のない dict のマージです — 各 Lambda はステートマシン定義内の `"ResultPath": "$"` を通じて、前段のステートまでに積み上がった JSON ペイロード全体を受け取り、自身の新しいキーを追加した `dict(event)` を返します。そのため下流のステートは、上流のキー名が変わらないことに暗黙的に依存しています。5 つのステートで構成される単一目的のワークフローで、全ステートを一体で保守する場合はこれで十分機能しますが、デプロイ時にキー名の誤字やフィールド名の変更を検知するスキーマ検証がないことを意味します — 不一致は `RecordVerdict` や `Cleanup` 内で `event.get(...)` が明確なエラーではなく暗黙のデフォルト値を返す形で、実行時にキーの欠落として初めて表面化する可能性が高いです。本ワークフローを拡張する場合（例: コンテンツレベル PII 分類スキャナーの リストア検証に関する補足注記にある通り、追加のステートとして挿入する場合）は、異なる形のペイロードを導入するのではなく、同じ暗黙のパススルーの慣習を維持してください。そうしないと、挿入したステートの出力が、後続のステートが依存するキーを静かに落としてしまう可能性があります。
