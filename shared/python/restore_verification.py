@@ -6,7 +6,8 @@ artifact, not evidence that the recovery point is actually clean and
 restorable. This module implements the missing step — verifying a snapshot
 before treating it as a recovery candidate — using AWS-native services:
 
-    1. Create a FlexClone volume from the candidate snapshot (ONTAP REST API).
+    1. Create a FlexClone volume from the candidate snapshot (ONTAP REST API,
+       or the Amazon FSx CreateVolume API with clone_route="fsx_api").
        A FlexClone is a point-in-time, writable copy that shares data blocks
        with its parent, so verification never touches the production volume
        or the original protective snapshot.
@@ -82,6 +83,9 @@ SUSPICIOUS_EXTENSIONS: frozenset[str] = frozenset({
 SUSPICIOUS_RATIO_THRESHOLD = 0.05  # 5% of listed objects
 SUSPICIOUS_MIN_COUNT = 20  # Absolute floor to avoid false positives on tiny volumes
 
+# How the clone is created. See RestoreVerificationClient's clone_route.
+CLONE_ROUTES: frozenset[str] = frozenset({"ontap_rest", "fsx_api"})
+
 
 class RestoreVerificationError(Exception):
     """Raised when a step in the verification workflow fails."""
@@ -144,6 +148,12 @@ class RestoreVerificationClient:
         region: AWS region for the fsx/s3 boto3 clients.
         fsx_client: Optional pre-configured boto3 fsx client (for testing).
         s3_client: Optional pre-configured boto3 s3 client (for testing).
+        clone_route: "ontap_rest" (default) creates the clone with the ONTAP
+            REST API and then waits for Amazon FSx to discover it. "fsx_api"
+            creates it with the Amazon FSx CreateVolume API and its
+            CloneConfiguration, so the clone has an fsvol- ID at once and no
+            discovery wait applies. The AD pre-check uses the ONTAP REST API
+            on both routes.
     """
 
     def __init__(
@@ -158,7 +168,11 @@ class RestoreVerificationClient:
         fsx_client: Any | None = None,
         s3_client: Any | None = None,
         strict_ad_check: bool = False,
+        clone_route: str = "ontap_rest",
     ) -> None:
+        if clone_route not in CLONE_ROUTES:
+            raise ValueError(f"clone_route must be one of {sorted(CLONE_ROUTES)}, got {clone_route!r}")
+        self.clone_route = clone_route
         self.base_url = f"https://{mgmt_ip}/api"
         self.file_system_id = file_system_id
         self.timeout = timeout
@@ -426,6 +440,189 @@ class RestoreVerificationClient:
                 raise
 
     # ------------------------------------------------------------------
+    # Step 1 (clone_route="fsx_api"): clone through the Amazon FSx API
+    # ------------------------------------------------------------------
+
+    def _sdk_supports_clone_configuration(self) -> bool:
+        """CloneConfiguration is in botocore 1.44.10 (2026-11-23) and later. An
+        older botocore rejects the key during parameter validation, before any
+        request is sent, with an error that does not say the SDK is the cause.
+        The Lambda python3.12 to 3.14 runtimes bundled botocore 1.43.127 when
+        checked on 2027-01-01 in ap-northeast-1, so the route needs a packaged SDK."""
+        shape = self._fsx.meta.service_model.shape_for("CreateOntapVolumeConfiguration")
+        return "CloneConfiguration" in shape.members
+
+    def _resolve_clone_source_ids(
+        self, svm_name: str, volume_name: str, snapshot_name: str,
+    ) -> dict[str, str]:
+        """Map the ONTAP names this workflow is called with to Amazon FSx IDs.
+
+        CloneConfiguration takes IDs only: ParentVolumeId (fsvol-) and SnapshotId
+        (fsvolsnap-). DescribeSnapshots lists snapshots that ONTAP created, such
+        as policy and ARP snapshots, under fsvolsnap- IDs, so a snapshot named by
+        its ONTAP name resolves here without first being created through Amazon FSx.
+        """
+        fs_filter = [{"Name": "file-system-id", "Values": [self.file_system_id]}]
+
+        svm_id = ""
+        for page in self._fsx.get_paginator("describe_storage_virtual_machines").paginate(
+            Filters=fs_filter
+        ):
+            for svm in page.get("StorageVirtualMachines", []):
+                if svm.get("Name") == svm_name:
+                    svm_id = svm["StorageVirtualMachineId"]
+        if not svm_id:
+            raise RestoreVerificationError(
+                f"SVM '{svm_name}' not found in {self.file_system_id}", step="fsx_id_resolve",
+            )
+
+        parent_id = ""
+        for page in self._fsx.get_paginator("describe_volumes").paginate(
+            Filters=[*fs_filter, {"Name": "storage-virtual-machine-id", "Values": [svm_id]}]
+        ):
+            for volume in page.get("Volumes", []):
+                if volume.get("Name") == volume_name:
+                    parent_id = volume["VolumeId"]
+        if not parent_id:
+            raise RestoreVerificationError(
+                f"Volume '{volume_name}' not found in SVM '{svm_name}'", step="fsx_id_resolve",
+            )
+
+        snapshot_id = ""
+        for page in self._fsx.get_paginator("describe_snapshots").paginate(
+            Filters=[{"Name": "volume-id", "Values": [parent_id]}]
+        ):
+            for snapshot in page.get("Snapshots", []):
+                if snapshot.get("Name") == snapshot_name:
+                    snapshot_id = snapshot["SnapshotId"]
+        if not snapshot_id:
+            raise RestoreVerificationError(
+                f"Snapshot '{snapshot_name}' not found on volume '{volume_name}'",
+                step="fsx_id_resolve",
+            )
+
+        return {"svm_id": svm_id, "parent_volume_id": parent_id, "snapshot_id": snapshot_id}
+
+    def create_clone_via_fsx_api(
+        self,
+        svm_name: str,
+        volume_name: str,
+        snapshot_name: str,
+        clone_name: str | None = None,
+        max_wait_seconds: int = 180,
+        poll_interval: float = 3.0,
+    ) -> dict[str, Any]:
+        """Create the clone with CreateVolume and CloneConfiguration.
+
+        The volume has its fsvol- ID in the CreateVolume response, so the FSx
+        discovery wait of the ONTAP REST route does not apply. This method waits
+        for Lifecycle CREATED or AVAILABLE: in the Adoption Playbook's
+        ap-northeast-1 measurement the clone reached CREATED 43.7 to 55.3
+        seconds after the call.
+        """
+        self.last_ad_check = self.check_ad_connectivity(svm_name)
+
+        if not self._sdk_supports_clone_configuration():
+            raise RestoreVerificationError(
+                "The installed botocore does not know CreateVolume CloneConfiguration "
+                "(botocore 1.44.10 or later is required). Package a newer boto3/botocore with the function, "
+                "or use clone_route='ontap_rest'.",
+                step="sdk_check",
+            )
+
+        ids = self._resolve_clone_source_ids(svm_name, volume_name, snapshot_name)
+
+        if not clone_name:
+            timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+            clone_name = f"verify_{volume_name}_{timestamp}"[:203]
+
+        logger.info(
+            "Creating clone %s from %s@%s through the Amazon FSx API",
+            clone_name, ids["parent_volume_id"], ids["snapshot_id"],
+        )
+
+        try:
+            resp = self._fsx.create_volume(
+                VolumeType="ONTAP",
+                Name=clone_name,
+                OntapConfiguration={
+                    "StorageVirtualMachineId": ids["svm_id"],
+                    # Mounted at creation: attaching an access point to an
+                    # unmounted volume fails.
+                    "JunctionPath": f"/{clone_name}",
+                    "CloneConfiguration": {
+                        "ParentVolumeId": ids["parent_volume_id"],
+                        "SnapshotId": ids["snapshot_id"],
+                    },
+                },
+                Tags=[{"Key": "Purpose", "Value": "restore-verification-clone"}],
+            )
+        except ClientError as e:
+            raise RestoreVerificationError(
+                f"CreateVolume with CloneConfiguration failed: {e}", step="clone_create",
+            ) from e
+
+        fsvol_id = resp["Volume"]["VolumeId"]
+        clone_info = {
+            "clone_name": clone_name,
+            "svm_name": svm_name,
+            "fsvol_id": fsvol_id,
+            "parent_volume": volume_name,
+            "parent_snapshot": snapshot_name,
+            "clone_route": "fsx_api",
+            "ad_check": self.last_ad_check,
+        }
+
+        deadline = time.monotonic() + max_wait_seconds
+        while time.monotonic() < deadline:
+            volumes = self._fsx.describe_volumes(VolumeIds=[fsvol_id]).get("Volumes", [])
+            lifecycle = volumes[0].get("Lifecycle") if volumes else ""
+            if lifecycle in ("CREATED", "AVAILABLE"):
+                return clone_info
+            if lifecycle in ("FAILED", "MISCONFIGURED"):
+                reason = volumes[0].get("LifecycleTransitionReason", {}).get("Message", "")
+                error = RestoreVerificationError(
+                    f"Clone {fsvol_id} entered {lifecycle}: {reason}", step="clone_create",
+                )
+                error.clone_info = clone_info  # type: ignore[attr-defined]
+                raise error
+            time.sleep(poll_interval)
+
+        error = RestoreVerificationError(
+            f"Clone {fsvol_id} did not reach CREATED within {max_wait_seconds}s",
+            step="clone_create",
+        )
+        error.clone_info = clone_info  # type: ignore[attr-defined]
+        raise error
+
+    def delete_clone_via_fsx_api(self, fsvol_id: str) -> None:
+        """Delete the clone through Amazon FSx, without a final backup."""
+        try:
+            self._fsx.delete_volume(VolumeId=fsvol_id, OntapConfiguration={"SkipFinalBackup": True})
+            logger.info("Requested deletion of clone volume %s", fsvol_id)
+        except ClientError as e:
+            if "NotFound" in e.response.get("Error", {}).get("Code", ""):
+                logger.info("Clone volume %s already deleted", fsvol_id)
+            else:
+                raise
+
+    def _wait_for_access_point_gone(
+        self, access_point_name: str, max_wait_seconds: int = 60, poll_interval: float = 3.0,
+    ) -> bool:
+        """DetachAndDeleteS3AccessPoint returns while the attachment is DELETING,
+        and DeleteVolume refuses a volume that still has an access point."""
+        deadline = time.monotonic() + max_wait_seconds
+        while time.monotonic() < deadline:
+            try:
+                self._fsx.describe_s3_access_point_attachments(Names=[access_point_name])
+            except ClientError as e:
+                if "NotFound" in e.response.get("Error", {}).get("Code", ""):
+                    return True
+                raise
+            time.sleep(poll_interval)
+        return False
+
+    # ------------------------------------------------------------------
     # Step 2: S3 Access Point lifecycle (AWS FSx API, not ONTAP REST API)
     # ------------------------------------------------------------------
 
@@ -458,6 +655,7 @@ class RestoreVerificationClient:
         access_point_name: str | None = None,
         unix_user: str = "root",
         max_wait_seconds: int = 120,
+        fsvol_id: str | None = None,
     ) -> dict[str, Any]:
         """Create a VPC-scoped S3 Access Point attached to the clone volume.
 
@@ -472,11 +670,14 @@ class RestoreVerificationClient:
                 from the clone name.
             unix_user: UNIX identity used for file system access checks.
             max_wait_seconds: Max time to wait for AVAILABLE lifecycle state.
+            fsvol_id: The clone's fsvol- ID when already known (clone_route
+                "fsx_api"). Omitted, it is resolved from clone_name.
 
         Returns:
             Dict with access point ARN and name.
         """
-        fsvol_id = self._resolve_fsvol_id(clone_name, max_wait_seconds=max_wait_seconds)
+        if not fsvol_id:
+            fsvol_id = self._resolve_fsvol_id(clone_name, max_wait_seconds=max_wait_seconds)
 
         if not access_point_name:
             access_point_name = re.sub(r"[^a-z0-9-]", "-", clone_name.lower())[:50]
@@ -624,10 +825,20 @@ class RestoreVerificationClient:
         ap_info: dict[str, Any] = {}
 
         try:
-            clone_info = self.create_flexclone(svm_name, volume_name, snapshot_name)
+            if self.clone_route == "fsx_api":
+                try:
+                    clone_info = self.create_clone_via_fsx_api(svm_name, volume_name, snapshot_name)
+                except RestoreVerificationError as e:
+                    # A clone that exists but never reached CREATED still needs deleting.
+                    clone_info = getattr(e, "clone_info", {})
+                    raise
+            else:
+                clone_info = self.create_flexclone(svm_name, volume_name, snapshot_name)
             result.clone_name = clone_info["clone_name"]
 
-            ap_info = self.attach_access_point(clone_info["clone_name"], vpc_id)
+            ap_info = self.attach_access_point(
+                clone_info["clone_name"], vpc_id, fsvol_id=clone_info.get("fsvol_id"),
+            )
             result.access_point_name = ap_info["access_point_name"]
 
             scan = self.scan_for_ransomware_indicators(ap_info["access_point_arn"])
@@ -686,7 +897,18 @@ class RestoreVerificationClient:
                 logger.error("Cleanup: failed to detach S3 Access Point: %s", e)
                 success = False
 
-        if clone_info.get("volume_uuid"):
+        if clone_info.get("clone_route") == "fsx_api" and clone_info.get("fsvol_id"):
+            try:
+                if ap_info.get("access_point_name") and not self._wait_for_access_point_gone(
+                    ap_info["access_point_name"]
+                ):
+                    logger.error("Cleanup: access point still present; clone not deleted")
+                    return False
+                self.delete_clone_via_fsx_api(clone_info["fsvol_id"])
+            except Exception as e:  # noqa: BLE001 — best-effort cleanup
+                logger.error("Cleanup: failed to delete clone volume: %s", e)
+                success = False
+        elif clone_info.get("volume_uuid"):
             try:
                 self.delete_flexclone(clone_info["volume_uuid"])
             except Exception as e:  # noqa: BLE001 — best-effort cleanup

@@ -121,6 +121,29 @@ Parameters:
     MinValue: 0
     MaxValue: 2400
 
+  CloneRoute:
+    Type: String
+    Description: >-
+      How the verification clone is created. ontap_rest (default) creates it
+      with the ONTAP REST API, then waits FsxSyncWaitSeconds and polls until
+      Amazon FSx discovers it. fsx_api creates it with the Amazon FSx
+      CreateVolume API and CloneConfiguration, so the clone has an fsvol- ID at
+      once and the discovery wait is skipped; the AD pre-check still uses the
+      ONTAP REST API. fsx_api requires Boto3LayerArn, because the Lambda
+      Python runtimes bundled botocore 1.43.127 (checked 2027-01-01,
+      ap-northeast-1) and CloneConfiguration needs botocore 1.44.10 or later.
+    Default: ontap_rest
+    AllowedValues: [ontap_rest, fsx_api]
+
+  Boto3LayerArn:
+    Type: String
+    Description: >-
+      ARN of a Lambda layer version that contains boto3/botocore 1.44.10 or
+      later (python/ directory layout). Required when CloneRoute is fsx_api;
+      attached only to the function that calls CreateVolume. See "Deploy" in
+      the Verified-Clean Recovery Point Guide for the build commands.
+    Default: ''
+
   SuspiciousRatioThreshold:
     Type: Number
     Description: >-
@@ -189,7 +212,18 @@ Parameters:
     Default: 'true'
     AllowedValues: ['true', 'false']
 
+Rules:
+  FsxApiRouteNeedsBoto3Layer:
+    RuleCondition: !Equals [!Ref CloneRoute, fsx_api]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref Boto3LayerArn, '']]
+        AssertDescription: >-
+          CloneRoute fsx_api needs Boto3LayerArn: the runtime-bundled botocore
+          has no CreateVolume CloneConfiguration.
+
 Conditions:
+  UseFsxApiRoute: !Equals [!Ref CloneRoute, fsx_api]
+  HasBoto3Layer: !Not [!Equals [!Ref Boto3LayerArn, '']]
   HasNotificationTopic: !Not [!Equals [!Ref NotificationTopicArn, '']]
   ShouldCreateSecretsManagerEndpoint: !Equals [!Ref CreateSecretsManagerEndpoint, 'true']
   ShouldCreateStsEndpoint: !Equals [!Ref CreateStsEndpoint, 'true']
@@ -379,6 +413,35 @@ Resources:
                   - logs:PutLogEvents
                 Resource: !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${AWS::StackName}-*:*'
 
+  # CloneRoute fsx_api only. CreateVolume with CloneConfiguration is authorized
+  # against the new volume, the SVM and the parent snapshot (Service
+  # Authorization Reference, Amazon FSx); the snapshot ARN carries only the
+  # parent volume ID, not the file system ID.
+  FsxApiClonePolicy:
+    Type: AWS::IAM::RolePolicy
+    Condition: UseFsxApiRoute
+    Properties:
+      RoleName: !Ref VerificationLambdaRole
+      PolicyName: FsxApiClone
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: FsxCloneLookup
+            Effect: Allow
+            Action:
+              - fsx:DescribeStorageVirtualMachines
+              - fsx:DescribeSnapshots
+            Resource: '*'
+          - Sid: FsxCloneCreate
+            Effect: Allow
+            Action:
+              - fsx:CreateVolume
+              - fsx:TagResource
+            Resource:
+              - !Sub 'arn:aws:fsx:${AWS::Region}:${AWS::AccountId}:volume/${FileSystemId}/*'
+              - !Sub 'arn:aws:fsx:${AWS::Region}:${AWS::AccountId}:storage-virtual-machine/${FileSystemId}/*'
+              - !Sub 'arn:aws:fsx:${AWS::Region}:${AWS::AccountId}:snapshot/*/*'
+
   # ================================================================
   # Log Groups (90-day retention — operational; the ledger is the record)
   # ================================================================
@@ -442,9 +505,15 @@ Resources:
           ONTAP_MGMT_IP: !Ref OntapMgmtIp
           ONTAP_CREDENTIALS_SECRET_ARN: !Ref OntapCredentialsSecretArn
           STRICT_AD_CHECK: !Ref StrictAdConnectivityCheck
+          CLONE_ROUTE: !Ref CloneRoute
       Code:
         ZipFile: |
           """Step 1: Create a FlexClone volume from the candidate snapshot.
+
+          With CLONE_ROUTE=fsx_api this step runs only the AD pre-check (it is
+          the one step with a network path to the ONTAP management endpoint)
+          and returns the event with "clone_route": "fsx_api". The clone is then
+          created by CreateCloneViaFsxApi, outside the VPC.
 
           Input:  {"svm_name", "volume_name", "snapshot_name"}
           Output: {"clone_name", "svm_name", "volume_uuid", "parent_volume",
@@ -620,6 +689,11 @@ Resources:
 
               ad_check = _check_ad_connectivity(svm_name)
 
+              if os.environ.get("CLONE_ROUTE", "ontap_rest") == "fsx_api":
+                  result = dict(event)
+                  result.update({"clone_route": "fsx_api", "ad_check": ad_check})
+                  return result
+
               timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
               clone_name = f"verify_{volume_name}_{timestamp}"[:203]
 
@@ -664,8 +738,136 @@ Resources:
                   # Carried so the scan step can tell an AD problem from a policy
                   # problem when ListObjectsV2 returns AccessDenied.
                   "ad_check": ad_check,
+                  # Read by the CloneRouteChoice state; always set so the Choice
+                  # never meets a missing path.
+                  "clone_route": "ontap_rest",
               })
               return result
+
+  # ================================================================
+  # Lambda — Step 1 (CloneRoute fsx_api): create the clone via Amazon FSx
+  # ================================================================
+  CreateCloneViaFsxApiFunction:
+    Type: AWS::Lambda::Function
+    Metadata:
+      guard:
+        dlq_exempt: >-
+          Step Functions task; retries and failure routing are declared in the state
+          machine, which surfaces them as execution failures
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-create-clone-fsx-api'
+      Runtime: python3.12
+      Handler: index.lambda_handler
+      MemorySize: 256
+      Timeout: 60
+      Role: !GetAtt VerificationLambdaRole.Arn
+      # No VpcConfig: only calls the FSx control-plane API (public AWS API).
+      # Created on both routes so the state machine definition is the same;
+      # on ontap_rest it is never invoked.
+      Layers: !If
+        - HasBoto3Layer
+        - [!Ref Boto3LayerArn]
+        - !Ref AWS::NoValue
+      Environment:
+        Variables:
+          FILE_SYSTEM_ID: !Ref FileSystemId
+      Code:
+        ZipFile: |
+          """Step 1 (CloneRoute fsx_api): CreateVolume with CloneConfiguration.
+
+          Input:  {"svm_name", "volume_name", "snapshot_name", "ad_check", ...}
+          Output: passthrough plus {"clone_name", "fsvol_id", "parent_volume",
+                   "parent_snapshot"}
+
+          The ONTAP names are resolved to Amazon FSx IDs first. DescribeSnapshots
+          lists snapshots that ONTAP created (policy, ARP) under fsvolsnap- IDs.
+          The volume has its fsvol- ID in the response, so the next state only
+          waits for Lifecycle CREATED; there is no discovery wait.
+
+          The function fails before any request when the SDK has no
+          CloneConfiguration: it needs botocore 1.44.10 or later, supplied by
+          the Boto3LayerArn layer (the runtime-bundled botocore is older).
+          """
+          import logging
+          import os
+          from datetime import datetime, timezone
+          from typing import Any
+
+          import boto3
+          import botocore
+
+          logger = logging.getLogger()
+          logger.setLevel(logging.INFO)
+
+          fsx = boto3.client("fsx")
+
+
+          class CloneSourceNotFound(Exception):
+              """An SVM, volume or snapshot name did not resolve to an Amazon FSx ID."""
+
+
+          def _find(op, list_key, id_key, name, **params):
+              for page in fsx.get_paginator(op).paginate(**params):
+                  for item in page.get(list_key, []):
+                      if item.get("Name") == name:
+                          return item[id_key]
+              raise CloneSourceNotFound(f"{op}: no item named {name!r} ({params})")
+
+
+          def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+              members = fsx.meta.service_model.shape_for("CreateOntapVolumeConfiguration").members
+              if "CloneConfiguration" not in members:
+                  raise RuntimeError(
+                      f"botocore {botocore.__version__} has no CreateVolume CloneConfiguration; "
+                      "attach a layer with botocore 1.44.10 or later (Boto3LayerArn)."
+                  )
+
+              file_system_id = os.environ["FILE_SYSTEM_ID"]
+              fs_filter = [{"Name": "file-system-id", "Values": [file_system_id]}]
+              svm_id = _find(
+                  "describe_storage_virtual_machines", "StorageVirtualMachines",
+                  "StorageVirtualMachineId", event["svm_name"], Filters=fs_filter,
+              )
+              parent_id = _find(
+                  "describe_volumes", "Volumes", "VolumeId", event["volume_name"],
+                  Filters=[*fs_filter, {"Name": "storage-virtual-machine-id", "Values": [svm_id]}],
+              )
+              snapshot_id = _find(
+                  "describe_snapshots", "Snapshots", "SnapshotId", event["snapshot_name"],
+                  Filters=[{"Name": "volume-id", "Values": [parent_id]}],
+              )
+
+              timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+              clone_name = f"verify_{event['volume_name']}_{timestamp}"[:203]
+              logger.info("Creating clone %s from %s@%s", clone_name, parent_id, snapshot_id)
+
+              resp = fsx.create_volume(
+                  VolumeType="ONTAP",
+                  Name=clone_name,
+                  OntapConfiguration={
+                      "StorageVirtualMachineId": svm_id,
+                      # Mounted at creation: attaching an access point to an
+                      # unmounted volume fails.
+                      "JunctionPath": f"/{clone_name}",
+                      "CloneConfiguration": {"ParentVolumeId": parent_id, "SnapshotId": snapshot_id},
+                  },
+                  Tags=[{"Key": "Purpose", "Value": "restore-verification-clone"}],
+              )
+
+              result = dict(event)
+              result.update({
+                  "clone_name": clone_name,
+                  "fsvol_id": resp["Volume"]["VolumeId"],
+                  "parent_volume": event["volume_name"],
+                  "parent_snapshot": event["snapshot_name"],
+              })
+              return result
+
+  CreateCloneViaFsxApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-create-clone-fsx-api'
+      RetentionInDays: 90
 
   # ================================================================
   # Lambda — Step 1b: Wait for FSx API to discover the FlexClone
@@ -718,7 +920,28 @@ Resources:
               """FSx has not yet discovered the ONTAP-API-created clone volume."""
 
 
+          class CloneCreateFailed(Exception):
+              """The clone created through the Amazon FSx API entered FAILED or MISCONFIGURED."""
+
+
+          def _wait_by_id(event: dict[str, Any]) -> dict[str, Any]:
+              # CloneRoute fsx_api: the ID is known, so only the lifecycle is awaited.
+              fsvol_id = event["fsvol_id"]
+              volumes = fsx.describe_volumes(VolumeIds=[fsvol_id]).get("Volumes", [])
+              lifecycle = volumes[0].get("Lifecycle", "") if volumes else ""
+              if lifecycle in ("CREATED", "AVAILABLE"):
+                  logger.info("Clone volume %s is %s", fsvol_id, lifecycle)
+                  return dict(event)
+              if lifecycle in ("FAILED", "MISCONFIGURED"):
+                  reason = volumes[0].get("LifecycleTransitionReason", {}).get("Message", "")
+                  raise CloneCreateFailed(f"Clone volume {fsvol_id} entered {lifecycle}: {reason}")
+              raise FsxDiscoveryPending(f"Clone volume {fsvol_id} is {lifecycle or 'not listed'}")
+
+
           def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+              if event.get("clone_route") == "fsx_api":
+                  return _wait_by_id(event)
+
               clone_name = event["clone_name"]
               file_system_id = os.environ["FILE_SYSTEM_ID"]
 
@@ -1250,6 +1473,7 @@ Resources:
                   - lambda:InvokeFunction
                 Resource:
                   - !GetAtt CreateCloneFunction.Arn
+                  - !GetAtt CreateCloneViaFsxApiFunction.Arn
                   - !GetAtt WaitForFsxDiscoveryFunction.Arn
                   - !GetAtt AttachAccessPointFunction.Arn
                   - !GetAtt ScanFunction.Arn
@@ -1312,7 +1536,54 @@ Resources:
                   "Next": "RecordErrorVerdict"
                 }
               ],
-              "Next": "WaitForFsxSync"
+              "Next": "CloneRouteChoice"
+            },
+            "CloneRouteChoice": {
+              "Type": "Choice",
+              "Comment": "CreateFlexClone always sets clone_route. On fsx_api it has run only the AD pre-check.",
+              "Choices": [
+                {
+                  "Variable": "$.clone_route",
+                  "StringEquals": "fsx_api",
+                  "Next": "CreateCloneViaFsxApi"
+                }
+              ],
+              "Default": "WaitForFsxSync"
+            },
+            "CreateCloneViaFsxApi": {
+              "Type": "Task",
+              "Resource": "${CreateCloneViaFsxApiFunction.Arn}",
+              "ResultPath": "$",
+              "Catch": [
+                {
+                  "ErrorEquals": ["States.ALL"],
+                  "ResultPath": "$.error",
+                  "Next": "RecordErrorVerdict"
+                }
+              ],
+              "Next": "WaitForCloneCreated"
+            },
+            "WaitForCloneCreated": {
+              "Type": "Task",
+              "Resource": "${WaitForFsxDiscoveryFunction.Arn}",
+              "Comment": "fsx_api route: waits for Lifecycle CREATED by fsvol_id. The Adoption Playbook measured 43.7 to 55.3 s to CREATED in ap-northeast-1, so 10 s x 30 attempts leaves room.",
+              "ResultPath": "$",
+              "Retry": [
+                {
+                  "ErrorEquals": ["FsxDiscoveryPending"],
+                  "IntervalSeconds": 10,
+                  "BackoffRate": 1.0,
+                  "MaxAttempts": 30
+                }
+              ],
+              "Catch": [
+                {
+                  "ErrorEquals": ["States.ALL"],
+                  "ResultPath": "$.error",
+                  "Next": "CleanupAfterError"
+                }
+              ],
+              "Next": "AttachAccessPoint"
             },
             "WaitForFsxSync": {
               "Type": "Wait",
