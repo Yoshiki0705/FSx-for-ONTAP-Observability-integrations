@@ -397,7 +397,7 @@ EMS のイベントは Amazon EventBridge には直接届きません。優先�
 | **EMS Webhook** | 通知先・フィルタ・通知ルール設定 | GUI 未対応 |
 | **FPolicy** | 外部エンジン・ポリシー設定 | GUI 未対応（FSx for ONTAP） |
 | **高度な監査設定** | イベントの詳細フィルタリング | GUI では基本設定のみ |
-| **S3 Access Point** | バケットポリシー設定 | AWS CLI / コンソールで実施 |
+| **S3 Access Point** | アクセスポイントのポリシー設定（バケットポリシーに当たる） | 作成時は Amazon FSx のコンソールか API、作成後は S3 側の `put-access-point-policy`（AWS CLI または S3 のコンソール）で実施 |
 
 ### ❌ FSx for ONTAP で利用不可な System Manager 機能
 
